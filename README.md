@@ -46,7 +46,7 @@ python tools/usb_files.py --port COMx get /DCIM/PHOTO_FX.jpg ./PHOTO_FX.jpg
 
 USB 模式不会在资源管理器中挂载磁盘，也不能写卡或删除文件。
 
-相机与 ADV 的默认连接参数在 `shared/wifi_config.h` 中，两端必须一致。相机 AP 默认密码 `PocketCam-2026` 和 API key 是公开的固件默认值，不是每台设备独立生成的秘密；照片下载热点使用屏幕显示的随机密码。
+相机与 ADV 的默认连接参数在 `shared/wifi_config.h` 中，两端必须一致。相机 AP 默认密码 `PocketCam-2026` 和 API key 是公开的固件默认值，不是每台设备独立生成的秘密；照片下载热点密码首次生成后保存，后续开关热点和重启均复用，密码显示在 Files 页面。
 
 ## 构建（Windows / PowerShell）
 

@@ -28,6 +28,7 @@ struct SerialClass {
  void printf(const char* f,...){char b[512];va_list a;va_start(a,f);vsnprintf(b,sizeof(b),f,a);va_end(a);out+=b;}
  size_t write(const uint8_t* b,size_t n){out.append((const char*)b,n);return n;}
 } Serial;
+void printFileNetworkStatus(){Serial.println("[files-net] diagnostic");}
 enum class Page{Home,Files};Page page=Page::Files;
 bool sdOK=true,fileServer=false,savePhoto=false,videoOn=false,recordOn=false;
 struct Idle{void activity(unsigned){}}idleDimmer;unsigned millis(){return 0;}
@@ -44,6 +45,7 @@ int main(){
  for(auto x:{"PCFS R 1201 /DCIM/a.jpg","PCFS R -1 /DCIM/a.jpg","PCFS R 0 /DCIM/../x","PCFS R 0 /DCIM/a.jpg.part","PCFS R 0 /DCIM/missing.jpg","PCFS R 0 /DCIM/","PCFS L /","PCFS W /DCIM/a.jpg"}){command(x);assert(Serial.out.find("PCFS ERR")==0);}
  page=Page::Home;command("PCFS R 0 /DCIM/a.jpg");assert(Serial.out.find("PCFS ERR FILES")==0);
  page=Page::Files;fileServer=true;command("PCFS L /DCIM");assert(Serial.out.find("PCFS ERR FILES")==0);fileServer=false;
+ page=Page::Home;fileServer=true;command("PCNET ?");assert(Serial.out=="[files-net] diagnostic\n");page=Page::Files;fileServer=false;
  command(std::string(220,'x')+"PCFS L /DCIM");assert(Serial.out.empty());
  command("PCFS L /DCIM");assert(Serial.out.find("PCFS FILE")==0);
  command("PCDIAG?");assert(Serial.out.find("capacity=98304")!=std::string::npos&&Serial.out.find("[i2c-found] 70")!=std::string::npos);

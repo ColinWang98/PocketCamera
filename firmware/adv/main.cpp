@@ -3,6 +3,8 @@
 #include <SPI.h>
 #include <WiFi.h>
 #include <WebServer.h>
+#include <lwip/sockets.h>
+#include <errno.h>
 #include <Preferences.h>
 #include <M5Cardputer.h>
 #include <AudioFileSourceSD.h>
@@ -52,7 +54,62 @@ char storageLabel[12]="SD --";
 int signalRssi=0;
 WifiCamera camera;
 Preferences prefs;
-WebServer server(80);
+class FileWebServer : public WebServer {
+protected:
+    size_t _currentClientWrite(const char* bytes,size_t length) override {
+        size_t sent=0;uint32_t progressed=millis();
+        while(sent<length && _currentClient.connected()) {
+            if(millis()-progressed>=1500 || millis()-requestAt>=requestLimit) break;
+            int n=::send(_currentClient.fd(),bytes+sent,length-sent,MSG_DONTWAIT);
+            if(n>0) {sent+=size_t(n);progressed=millis();}
+            else if(n<0 && errno!=EAGAIN && errno!=EWOULDBLOCK && errno!=EINTR) break;
+            else delay(1);
+        }
+        if(sent!=length) {
+            Serial.printf("[files-http] write stopped sent=%u wanted=%u\n",unsigned(sent),unsigned(length));
+            _currentClient.stop();
+        }
+        return sent;
+    }
+public:
+    FileWebServer():WebServer(80) {}
+    unsigned requests=0;uint32_t requestAt=0,requestLimit=8000;
+    void handleClient() override {
+        if(_currentStatus==HC_NONE) {requestAt=millis();requestLimit=8000;}
+        WebServer::handleClient();
+    }
+    // The framework's chunk footer bypasses _currentClientWrite; bound it too.
+    void sendContent(const String& content) {
+        if(_chunked) {
+            char head[24];int n=snprintf(head,sizeof(head),"%x\r\n",unsigned(content.length()));
+            if(_currentClientWrite(head,n)!=size_t(n))return;
+        }
+        if(_currentClientWrite(content.c_str(),content.length())!=content.length())return;
+        if(_chunked) {
+            if(_currentClientWrite("\r\n",2)!=2)return;
+            if(!content.length())_chunked=false;
+        }
+    }
+    template<class T>size_t streamFile(T& file,const String& type) {
+        _streamFileCore(file.size(),file.name(),type,200);
+        uint8_t bytes[1024];size_t sent=0;
+        while(_currentClient.connected() && file.available()) {
+            int n=file.read(bytes,sizeof(bytes));
+            if(n<=0) {_currentClient.stop();break;}
+            size_t written=_currentClientWrite(reinterpret_cast<const char*>(bytes),size_t(n));sent+=written;
+            if(written!=size_t(n))break;
+        }
+        return sent;
+    }
+    bool listening() {return bool(_server);}
+    int clientState() {return int(_currentStatus);}
+    void noteRequest(const char* route) {
+        ++requests;requestAt=millis();
+        requestLimit=(!strcmp(route,"view") || !strcmp(route,"download"))?120000:8000;
+        Serial.printf("[files-http] begin=%s count=%u heap=%u\n",route,requests,ESP.getFreeHeap());
+    }
+    void noteFinished() {Serial.printf("[files-http] end ms=%lu\n",(unsigned long)(millis()-requestAt));}
+} server;
 CameraMessage receiver;
 enum class Page { Home, Photo, Video, Gallery, Music, Recorder, Network, Files, Settings };
 Page page=Page::Home;
@@ -1069,17 +1126,23 @@ String urlEncode(const String& value) {
     return out;
 }
 void setupServer() {
+    server.on("/health",[]() {
+        server.noteRequest("health");server.send(200,"text/plain","PocketCamera OK\n");server.noteFinished();
+    });
     server.on("/",[]() {
+        server.noteRequest("gallery");
         server.setContentLength(CONTENT_LENGTH_UNKNOWN);
         server.send(200,"text/html; charset=utf-8","");
         server.sendContent(R"HTML(<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Pocket Camera</title><style>
 body{margin:0;background:#141917;color:#ece9da;font:16px system-ui,sans-serif}main{max-width:1100px;margin:auto;padding:24px 16px}h1{margin:0 0 8px}h2{margin-top:32px}p{color:#b7c1b8;line-height:1.5}a{color:#b9dfbb}a:focus-visible{outline:3px solid #f5c46b}header{border-bottom:1px solid #3c4840;padding-bottom:16px}.gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:12px}.photo{background:#222c26;border:1px solid #3c4840;border-radius:10px;overflow:hidden}.photo img{display:block;width:100%;aspect-ratio:4/3;object-fit:contain;background:#0c100d}.name{padding:10px 10px 0;font-size:13px;overflow-wrap:anywhere}.download{display:block;padding:10px}.file{display:block;padding:12px 0;border-bottom:1px solid #354137;overflow-wrap:anywhere}footer{margin-top:32px;color:#b7c1b8;font-size:13px}</style></head><body><main><header><h1>Pocket Camera</h1><p>Tap a photo to view its original. Use Download to save a file.</p><p>Up to 200 files per folder. Thumbnails load the original JPEG and scale it in your browser; large photos may load slowly.</p></header>)HTML");
         for(const char* root:{"/DCIM","/Music","/Recordings","/Video"}) {
+            if(!server.client().connected())break;
             bool photos=String(root)=="/DCIM";
             server.sendContent("<h2>"+String(photos?"Photos":root)+"</h2>");
             if(photos) server.sendContent("<section class=\"gallery\">");
             File dir=SD.open(root); int count=0;
             for(File f=dir.openNextFile();f && count<200;f=dir.openNextFile()) {
+                if(!server.client().connected()) {f.close();break;}
                 String name=f.name(); if(!name.startsWith("/")) name=String(root)+"/"+name;
                 if(!f.isDirectory() && (photos?allowedPhotoPath(name):allowedPath(name))) {
                     String path=urlEncode(name),label=htmlEscape(name);
@@ -1095,28 +1158,52 @@ body{margin:0;background:#141917;color:#ece9da;font:16px system-ui,sans-serif}ma
         }
         server.sendContent("<footer>Refresh this page after taking new photos. Files stay on your SD card.</footer></main></body></html>");
         server.sendContent(""); // Finish the chunked response.
+        server.noteFinished();
     });
     server.on("/download",[]() {
+        server.noteRequest("download");
         String path=server.arg("path"); if(!allowedPath(path)) { server.send(403,"text/plain","Invalid path"); return; }
         File f=SD.open(path); if(!f || f.isDirectory()) { server.send(404,"text/plain","Not found"); return; }
         String filename=path.substring(path.lastIndexOf('/')+1);
-        server.sendHeader("Content-Disposition","attachment; filename*=UTF-8''"+urlEncode(filename)); server.streamFile(f,"application/octet-stream"); f.close();
+        server.sendHeader("Content-Disposition","attachment; filename*=UTF-8''"+urlEncode(filename)); server.streamFile(f,"application/octet-stream"); f.close();server.noteFinished();
     });
     server.on("/view",[]() {
+        server.noteRequest("view");
         String path=server.arg("path"); if(!allowedPhotoPath(path)) { server.send(403,"text/plain","Invalid photo path"); return; }
         File f=SD.open(path); if(!f || f.isDirectory()) { server.send(404,"text/plain","Not found"); return; }
-        server.sendHeader("Content-Disposition","inline"); server.streamFile(f,"image/jpeg"); f.close();
+        server.sendHeader("Content-Disposition","inline"); server.streamFile(f,"image/jpeg"); f.close();server.noteFinished();
     });
 }
 void toggleServer() {
-    if(fileServer) { server.stop(); WiFi.softAPdisconnect(true); WiFi.mode(WIFI_OFF); fileServer=false; message("File server stopped"); return; }
+    if(fileServer) {
+        server.stop(); WiFi.softAPdisconnect(true); WiFi.mode(WIFI_OFF); fileServer=false;
+        if(!jpegBuffer)jpegBuffer=static_cast<uint8_t*>(malloc(JpegCapacity));
+        message(jpegBuffer?"File server stopped":"Preview memory unavailable",!jpegBuffer);return;
+    }
     if(!sdOK) { message("No SD card"); return; }
+    serverPass=prefs.getString("filepass","");
+    if(serverPass.length()<8 || serverPass.length()>63) {
+        char password[13];snprintf(password,sizeof(password),"%08lx%04lx",(unsigned long)esp_random(),(unsigned long)(esp_random()&0xffff));serverPass=password;
+        if(prefs.putString("filepass",serverPass)!=serverPass.length()) {message("Cannot save Wi-Fi password",true);return;}
+    }
+    Serial.println("[files-net] starting AP");
     stopAudio(); WiFi.disconnect(); WiFi.mode(WIFI_AP);
-    char password[13]; snprintf(password,sizeof(password),"%08lx%04lx",(unsigned long)esp_random(),(unsigned long)(esp_random()&0xffff)); serverPass=password;
     if(!WiFi.softAP("PocketCamera",serverPass.c_str())) { message("Hotspot failed"); return; }
+    // Files owns the radio; its HTTP buffers need the idle preview arena's RAM.
+    pauseBackground();camera.cancel();
+    previewLut=nullptr;previewLutStyle=-1;previewLutPending=previewLocalFrame=false;
+    free(jpegBuffer);jpegBuffer=nullptr;
+    Serial.println("[files-net] starting HTTP");
     server.begin(); fileServer=true; message("Browser: 192.168.4.1");
+    Serial.printf("[files-net] started listening=%d\n",server.listening());
+}
+void printFileNetworkStatus() {
+    Serial.printf("[files-net] page=%d enabled=%d mode=%d ip=%s clients=%u listening=%d state=%d requests=%u save=%d video=%d record=%d heap=%u\n",
+        int(page),fileServer,int(WiFi.getMode()),WiFi.softAPIP().toString().c_str(),unsigned(WiFi.softAPgetStationNum()),
+        server.listening(),server.clientState(),server.requests,savePhoto,videoOn,recordOn,ESP.getFreeHeap());
 }
 void usbFileCommand(char* line) {
+    if(!strcmp(line,"PCNET ?")) {printFileNetworkStatus();return;}
     if(!strcmp(line,"PCDIAG?")) {
         Serial.printf("[diag] jpeg=%p capacity=%u heap=%u largest=%u cfg=%u\n",jpegBuffer,unsigned(JpegCapacity),ESP.getFreeHeap(),heap_caps_get_largest_free_block(MALLOC_CAP_8BIT),captureSettings.bits);
         for(unsigned addr=8;addr<120;++addr) if(M5Cardputer.Ex_I2C.scanID(addr,100000)) Serial.printf("[i2c-found] %02x\n",addr);

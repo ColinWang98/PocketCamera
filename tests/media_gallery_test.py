@@ -38,14 +38,17 @@ struct File {
  void close(){node.reset();}
 };
 struct SDClass {
+ int opens=0;
  std::map<String,std::shared_ptr<Node>> files;
- File open(const String& s){auto i=files.find(s);return i==files.end()?File():File{i->second};}
+ File open(const String& s){++opens;auto i=files.find(s);return i==files.end()?File():File{i->second};}
  bool exists(const String& s){return files.count(s);}
  void directory(const char* path){files[path]=std::make_shared<Node>(Node{path,true,{}});}
  void add(const char* dir,const String& path,bool directory=false){auto f=std::make_shared<Node>(Node{path,directory,{}});files[path]=f;files[dir]->children.push_back(f);}
 } SD;
 constexpr size_t CONTENT_LENGTH_UNKNOWN=size_t(-1);
 struct Server {
+ unsigned requests=0;void noteRequest(const char*){++requests;}void noteFinished(){}
+ bool connected=true;struct Client{bool live;bool connected(){return live;}};Client client(){return {connected};}
  std::map<String,std::function<void()>> handlers;bool authorized=true,challenged=false,chunked=false,finished=false;
  int status=0,contentCalls=0;size_t maxChunk=0;String type,body,argument,disposition,streamPath;
  void on(const char* path,std::function<void()> fn){handlers[path]=fn;}
@@ -64,6 +67,8 @@ String serverPass="password",listedDirectory;
 bool sdOK=true,galleryListDirty=true;int fileIndex=0;std::vector<String> files;void message(const char*){}
 '''+listing+routes+r'''
 int main(){
+ setupServer();sdOK=false;server.get("/health");
+ assert(server.status==200&&server.body=="PocketCamera OK\n"&&server.requests==1&&SD.files.empty());sdOK=true;
  for(auto dir:{"/DCIM","/Music","/Recordings","/Video"})SD.directory(dir);
  SD.add("/DCIM","/DCIM/one_ORIG.jpg");SD.add("/DCIM","/DCIM/one_FX.jpg");
  SD.add("/DCIM","/DCIM/two_ORIG.jpg");SD.add("/DCIM","/DCIM/two_FX.jpg.part");
@@ -102,6 +107,7 @@ int main(){
  for(auto path:{"/Music/test.wav","/DCIM/test.json","/DCIM/sub/file.jpg"}){server.get("/view",path);assert(server.status==403);}
  server.get("/view","/DCIM/missing.jpg");assert(server.status==404);
  server.get("/view","/DCIM/folder.jpg");assert(server.status==404);
+ server.connected=false;int opened=SD.opens;server.get("/");assert(SD.opens==opened);
  puts("PASS: actual gallery routes need no extra login, stream bounded lazy cards, cap directories, escape names, constrain paths and distinguish view/download");
 }
 '''
