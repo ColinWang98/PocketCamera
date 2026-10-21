@@ -1,0 +1,12 @@
+{
+  "name": "PY260Camera",
+  "version": "0.1.0",
+  "description": "M5Stack UnitCamS3-5MP vendor esp32-camera fork, see THIRD_PARTY.md",
+  "frameworks": "arduino",
+  "platforms": "espressif32",
+  "build": {
+    "srcDir": ".",
+    "includeDir": "driver/include",
+    "srcFilter": ["+<driver/>", "+<sensors/>", "+<conversions/>", "+<target/esp32s3/>"]
+  }
+}

@@ -1,0 +1,82 @@
+[
+  {
+    "name": "K-P160",
+    "path": "Color/Kodak/Kodak Portra 160 2.png",
+    "url": "https://raw.githubusercontent.com/cedeber/hald-clut/3b3180f82d4dcea1e6e8c5648473539a910d7f49/HaldCLUT/Film%20Simulation/Color/Kodak/Kodak%20Portra%20160%202.png",
+    "sha256": "e6f74fff2da54c92d78f035e7a69f5ebe664ffdab2b89062603e36e0eddc8caf",
+    "dimensions": [
+      1728,
+      1728
+    ]
+  },
+  {
+    "name": "K-P400",
+    "path": "Color/Kodak/Kodak Portra 400 2.png",
+    "url": "https://raw.githubusercontent.com/cedeber/hald-clut/3b3180f82d4dcea1e6e8c5648473539a910d7f49/HaldCLUT/Film%20Simulation/Color/Kodak/Kodak%20Portra%20400%202.png",
+    "sha256": "5a89f5dd12753c4daddccbb9b19087a1c89472218fd7c3086e6eb37b2aac3bb1",
+    "dimensions": [
+      1728,
+      1728
+    ]
+  },
+  {
+    "name": "K-P800",
+    "path": "Color/Kodak/Kodak Portra 800 2.png",
+    "url": "https://raw.githubusercontent.com/cedeber/hald-clut/3b3180f82d4dcea1e6e8c5648473539a910d7f49/HaldCLUT/Film%20Simulation/Color/Kodak/Kodak%20Portra%20800%202.png",
+    "sha256": "96cce024d81d19ab58c9e4a4a02aec554c54414ae91ad3f6178629e542ac93eb",
+    "dimensions": [
+      1728,
+      1728
+    ]
+  },
+  {
+    "name": "K-Ektar",
+    "path": "Color/Kodak/Kodak Ektar 100.png",
+    "url": "https://raw.githubusercontent.com/cedeber/hald-clut/3b3180f82d4dcea1e6e8c5648473539a910d7f49/HaldCLUT/Film%20Simulation/Color/Kodak/Kodak%20Ektar%20100.png",
+    "sha256": "c84bc8368856bc73ccb007c9b1642c755ee5dad74a18ae27cf2f8fd4b36e431b",
+    "dimensions": [
+      4096,
+      4096
+    ]
+  },
+  {
+    "name": "K-K25",
+    "path": "Color/Kodak/Kodak Kodachrome 25.png",
+    "url": "https://raw.githubusercontent.com/cedeber/hald-clut/3b3180f82d4dcea1e6e8c5648473539a910d7f49/HaldCLUT/Film%20Simulation/Color/Kodak/Kodak%20Kodachrome%2025.png",
+    "sha256": "a4c1f44df86c4f55520e9ef94af776ed05d552f00689373ef362431e5a9eb1f5",
+    "dimensions": [
+      1728,
+      1728
+    ]
+  },
+  {
+    "name": "K-K64",
+    "path": "Color/Kodak/Kodak Kodachrome 64.png",
+    "url": "https://raw.githubusercontent.com/cedeber/hald-clut/3b3180f82d4dcea1e6e8c5648473539a910d7f49/HaldCLUT/Film%20Simulation/Color/Kodak/Kodak%20Kodachrome%2064.png",
+    "sha256": "1d96346f4fc1a19f2b0ef018c4b39713319f0b6c7832842993477688a61b7cc8",
+    "dimensions": [
+      1728,
+      1728
+    ]
+  },
+  {
+    "name": "K-TriX",
+    "path": "Black and White/Kodak/Kodak TRI-X 400 2.png",
+    "url": "https://raw.githubusercontent.com/cedeber/hald-clut/3b3180f82d4dcea1e6e8c5648473539a910d7f49/HaldCLUT/Film%20Simulation/Black%20and%20White/Kodak/Kodak%20TRI-X%20400%202.png",
+    "sha256": "fbbb7498a9aafd7df8c8d0e347a5850e76fb30b3ab4a25fc4d340c0591e4d325",
+    "dimensions": [
+      1728,
+      1728
+    ]
+  },
+  {
+    "name": "K-TMax",
+    "path": "Black and White/Kodak/Kodak T-Max 100.png",
+    "url": "https://raw.githubusercontent.com/cedeber/hald-clut/3b3180f82d4dcea1e6e8c5648473539a910d7f49/HaldCLUT/Film%20Simulation/Black%20and%20White/Kodak/Kodak%20T-Max%20100.png",
+    "sha256": "cf40a917dd5760f8645edee9d898d715e9549c5ddbeddbbeb1dd0660dde5ffbf",
+    "dimensions": [
+      1728,
+      1728
+    ]
+  }
+]

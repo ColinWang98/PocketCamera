@@ -1,0 +1,10 @@
+# V2.8 photo timing, progress and exact LUT optimization
+
+User authorized implementation. Preserve 5MP outputs, existing palettes, aspect crops, original + FX files, Launcher and camera network configuration.
+
+1. Measure exclusive decode time, filter loops and JPEG encoder time on the camera; measure receiver-side transfer + SD writes on ADV. Decoder callbacks interleave filter/encode, so report one real row-completion percentage and separate elapsed counters, not invented serial stages or ETA. Store final timing with each photograph's JSON and show a compact summary during review.
+2. Opt in through an HTTP request header. Send framed progress messages during a close-delimited HTTP/1.0 response; existing image packets and CRC remain intact. Preserve legacy fixed-length responses when the header is absent. Update the ADV worker to bound unknown-length bodies and recognize truncated responses; cancellation, errors and stalls must remain bounded. Rate-limit progress to four updates per second and preserve the whole-operation timeout.
+3. Add a buffered photo-progress panel for original capture/transfer, full-size processing and FX transfer. Progress is based on decoded rows or received bytes. Keep the screen responsive and avoid clearing the live preview repeatedly. Game Boy reports its actual decode/filter/encode stages without made-up percentages.
+4. Replace LUT coordinate divisions and rounded /255 interpolation with mathematically equivalent integer expressions. Compare against the original implementation, exhaustively verify interpolation rounding, and benchmark; do not trade color accuracy for speed.
+
+Validation: portable timing/protocol and actual worker integration tests; LUT reference + equality/benchmark; existing full JPEG/crop/fault tests; both firmware builds and current ADV slot capacity. Back up the existing release, generate V2.8 app-only upgrade artifacts, flash only verified app partitions if devices remain connected, and request real capture acceptance. No computer Wi-Fi switching. Host benchmark speed is not an on-device capture-time measurement.

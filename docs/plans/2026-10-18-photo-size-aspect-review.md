@@ -1,0 +1,12 @@
+# Photo resolution, aspect and review correction implementation plan
+
+Goal: Fix tiny non-GB FX files, make selected aspect apply to saved FX, and center post-shot review. Preserve full same-exposure original and native Game Boy pixel resolution.
+
+Architecture: V2.7.0 uses the retained 5MP JPEG for ordinary FX via block decode/strip RGB processing/scanline JPEG encode. It must not allocate full5MP RGB (15MB) against8MB PSRAM. Reuse vendor esp_jpg_decode (RGB callback) and jpge encoder; keep source JPEG retained until decoding finishes, bounded JPEG output<=2MiB, cancellation/yield/cleanup. Output crop = center zoom then aspect (OFF,4:3,3:2,16:9,1:1), with exact integer ratio where possible. GB keeps128x112 rendering and optionally aspect-crops that result. Original remains full5MP. Preview remains QVGA/GB, not full5MP.
+
+Tasks and ownership:
+1. Camera implementation: fresh agent owns firmware/camera/*, new shared/photo_crop.h, its native/host tests and updates tests/camera_error_paths_test.py. Reproduce existing1/8 FX output, implement stream ordinary FX at native dimensions, mask-aware GB result, pass capture mask argument. Server accepts existing5 query arguments or extra mask, invokes parent parser optional last mask. New capture parameter default uint8_t mask=0. Version2.7.0. Verify full output dimensions, cropped dimensions, RGB order, bounded strip allocation, decode/encode/cancel/output limits; use actual jpge and independently decode synthetic output where possible.
+2. Parent owns shared/wifi_config.h, firmware/adv/WifiCamera.h and main.cpp: snapshot mask with style/zoom; optional mask protocol for FX only; effect required when mask selected even Original; metadata real scale/mask/dimensions; longer bounded FX response wait; correct centered file draw using documented M5GFX datum and review layout consistency. Tests must fail old behavior first.
+3. Integrate independent spec/quality review, run regression and media checks serially, compile bothtargets, verify merged components/digests and packageV2.7. Preserve older recovery release in reversible archive. Prepare ADV SD app and camera image. Hardware installation follows existing user authorization and device identity checks; do not claim actual photograph/FPS acceptance without observing it.
+
+No git repository/worktree exists. Camera source/decoder APIs are local pinned vendor versions. Do not edit unrelated firmware/features. Raw user photos remain untouched.

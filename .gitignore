@@ -1,0 +1,21 @@
+.tools/
+.cache/
+.platformio/
+.pio/
+.reference/
+__pycache__/
+build/
+
+# Generated firmware, device dumps, and local diagnostics
+/backups/
+/dist/
+*.log
+*.pyc
+.env
+.env.*
+!.env.example
+
+# Installers tied to the development devices and their partition maps
+/tools/install_adv_v291.py
+/tools/install_background_release.py
+/docs/verification-v2.md

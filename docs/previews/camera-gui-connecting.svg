@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 240 135" shape-rendering="crispEdges">
+<rect x="0" y="0" width="240" height="135" fill="#080808"/>
+<rect x="4" y="18" width="152" height="99" fill="#202420"/>
+<line x1="12.5" y1="18.5" x2="12.5" y2="116.5" stroke="#292c29"/>
+<line x1="28.5" y1="18.5" x2="28.5" y2="116.5" stroke="#292c29"/>
+<line x1="44.5" y1="18.5" x2="44.5" y2="116.5" stroke="#292c29"/>
+<line x1="60.5" y1="18.5" x2="60.5" y2="116.5" stroke="#292c29"/>
+<line x1="76.5" y1="18.5" x2="76.5" y2="116.5" stroke="#292c29"/>
+<line x1="92.5" y1="18.5" x2="92.5" y2="116.5" stroke="#292c29"/>
+<line x1="108.5" y1="18.5" x2="108.5" y2="116.5" stroke="#292c29"/>
+<line x1="124.5" y1="18.5" x2="124.5" y2="116.5" stroke="#292c29"/>
+<line x1="140.5" y1="18.5" x2="140.5" y2="116.5" stroke="#292c29"/>
+<line x1="4.5" y1="26.5" x2="155.5" y2="26.5" stroke="#292c29"/>
+<line x1="4.5" y1="42.5" x2="155.5" y2="42.5" stroke="#292c29"/>
+<line x1="4.5" y1="58.5" x2="155.5" y2="58.5" stroke="#292c29"/>
+<line x1="4.5" y1="74.5" x2="155.5" y2="74.5" stroke="#292c29"/>
+<line x1="4.5" y1="90.5" x2="155.5" y2="90.5" stroke="#292c29"/>
+<line x1="4.5" y1="106.5" x2="155.5" y2="106.5" stroke="#292c29"/>
+<text x="35" y="70" fill="#8b8983" font-family="monospace" font-size="8" textLength="72" lengthAdjust="spacingAndGlyphs">JPEG PREVIEW</text>
+<rect x="0" y="0" width="240" height="16" fill="#080808"/>
+<rect x="160" y="18" width="80" height="100" fill="#181c18"/>
+<rect x="0" y="121" width="240" height="14" fill="#080808"/>
+<line x1="0.5" y1="15.5" x2="239.5" y2="15.5" stroke="#181c18"/>
+<line x1="0.5" y1="121.5" x2="239.5" y2="121.5" stroke="#181c18"/>
+<rect x="3.5" y="17.5" width="153" height="100" fill="none" stroke="#8b8983"/>
+<line x1="3.5" y1="17.5" x2="12.5" y2="17.5" stroke="#eeeade"/>
+<line x1="3.5" y1="17.5" x2="3.5" y2="26.5" stroke="#eeeade"/>
+<line x1="147.5" y1="117.5" x2="156.5" y2="117.5" stroke="#eeeade"/>
+<line x1="156.5" y1="108.5" x2="156.5" y2="117.5" stroke="#eeeade"/>
+<text x="4" y="11" fill="#eeeade" font-family="monospace" font-size="8" textLength="30" lengthAdjust="spacingAndGlyphs">PHOTO</text>
+<text x="45" y="11" fill="#8b8983" font-family="monospace" font-size="8" textLength="66" lengthAdjust="spacingAndGlyphs">0.0fps --dB</text>
+<text x="162" y="11" fill="#eea539" font-family="monospace" font-size="8" textLength="24" lengthAdjust="spacingAndGlyphs">JOIN</text>
+<text x="212" y="11" fill="#8b8983" font-family="monospace" font-size="8" textLength="18" lengthAdjust="spacingAndGlyphs">--%</text>
+<text x="164" y="27" fill="#8b8983" font-family="monospace" font-size="8" textLength="24" lengthAdjust="spacingAndGlyphs">FILM</text>
+<text x="164" y="38" fill="#eeeade" font-family="monospace" font-size="8" textLength="48" lengthAdjust="spacingAndGlyphs">Original</text>
+<text x="164" y="53" fill="#8b8983" font-family="monospace" font-size="8" textLength="24" lengthAdjust="spacingAndGlyphs">ZOOM</text>
+<text x="164" y="64" fill="#eeeade" font-family="monospace" font-size="8" textLength="24" lengthAdjust="spacingAndGlyphs">1.0x</text>
+<text x="164" y="80" fill="#4aaabd" font-family="monospace" font-size="8" textLength="48" lengthAdjust="spacingAndGlyphs">SD 14.2G</text>
+<text x="164" y="92" fill="#eeeade" font-family="monospace" font-size="8" textLength="36" lengthAdjust="spacingAndGlyphs">SND ON</text>
+<text x="164" y="111" fill="#eea539" font-family="monospace" font-size="8" textLength="24" lengthAdjust="spacingAndGlyphs">BUSY</text>
+<circle cx="219" cy="104" r="12" fill="none" stroke="#eea539"/>
+<circle cx="219" cy="104" r="8" fill="#ee2c31"/>
+<text x="3" y="132" fill="#eeeade" font-family="monospace" font-size="8" textLength="138" lengthAdjust="spacingAndGlyphs">Connecting to camera...</text>
+</svg>

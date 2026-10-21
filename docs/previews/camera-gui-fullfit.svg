@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 240 135" shape-rendering="crispEdges">
+<rect x="0" y="0" width="240" height="135" fill="#080808"/>
+<rect x="30" y="0" width="180" height="135" fill="#395d5a"/>
+<rect x="30" y="67" width="180" height="68" fill="#5a754a"/>
+<rect x="94" y="42" width="35" height="51" fill="#c59973"/>
+<rect x="97" y="37" width="29" height="8" fill="#e6ba9c"/>
+<line x1="90.5" y1="0.5" x2="90.5" y2="134.5" stroke="#8b8983"/>
+<line x1="30.5" y1="45.5" x2="209.5" y2="45.5" stroke="#8b8983"/>
+<line x1="150.5" y1="0.5" x2="150.5" y2="134.5" stroke="#8b8983"/>
+<line x1="30.5" y1="90.5" x2="209.5" y2="90.5" stroke="#8b8983"/>
+<rect x="0" y="0" width="240" height="12" fill="#080808"/>
+<rect x="0" y="123" width="240" height="12" fill="#080808"/>
+<text x="3" y="9" fill="#eeeade" font-family="monospace" font-size="8" textLength="36" lengthAdjust="spacingAndGlyphs">K-P400</text>
+<text x="63" y="9" fill="#eeeade" font-family="monospace" font-size="8" textLength="24" lengthAdjust="spacingAndGlyphs">1.0x</text>
+<text x="153" y="9" fill="#8b8983" font-family="monospace" font-size="8" textLength="24" lengthAdjust="spacingAndGlyphs">GRID</text>
+<text x="212" y="9" fill="#eeeade" font-family="monospace" font-size="8" textLength="18" lengthAdjust="spacingAndGlyphs">74%</text>
+<text x="3" y="132" fill="#4aaabd" font-family="monospace" font-size="8" textLength="24" lengthAdjust="spacingAndGlyphs">LIVE</text>
+<text x="42" y="132" fill="#8b8983" font-family="monospace" font-size="8" textLength="36" lengthAdjust="spacingAndGlyphs">0.0fps</text>
+<text x="89" y="132" fill="#8b8983" font-family="monospace" font-size="8" textLength="30" lengthAdjust="spacingAndGlyphs">-54dB</text>
+<text x="126" y="132" fill="#4aaabd" font-family="monospace" font-size="8" textLength="48" lengthAdjust="spacingAndGlyphs">SD 14.2G</text>
+<text x="209" y="132" fill="#8b8983" font-family="monospace" font-size="8" textLength="18" lengthAdjust="spacingAndGlyphs">SND</text>
+</svg>
