@@ -46,7 +46,7 @@ int main(){
  FxUploadHandler h;
  reset();run(h);assert(processed==1&&returned==1&&deinits==0&&cameraOK&&allocs==frees&&at==input.size());
  reset();server.heads["X-Camera-Key"]="wrong";run(h);assert(server.code==401&&returned==0&&deinits==0&&allocs==frees&&!processed);
- reset();server.heads["X-Camera-Job"]="7,25,0,2,72,0,2";run(h);assert(server.code==400&&deinits==0&&!processed);
+ reset();server.heads["X-Camera-Job"]="7,29,0,2,72,0,2";run(h);assert(server.code==400&&deinits==0&&!processed);
  reset();server.heads["Content-Type"]="text/plain";run(h);assert(server.code==400&&!deinits&&!processed);
  reset();input[10]^=1;run(h);assert(server.code==400&&!processed&&allocs==frees);
  reset();input.pop_back();run(h);assert(server.code==408&&!processed&&allocs==frees);

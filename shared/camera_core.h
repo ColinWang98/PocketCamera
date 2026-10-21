@@ -7,9 +7,9 @@
 #include "film_luts.h"
 
 namespace pocket {
-constexpr uint8_t StyleCount=25;
+constexpr uint8_t StyleCount=29;
 constexpr uint8_t GameBoyStyle=13;
-constexpr const char* StyleNames[]={"Original","F-Doc","F-Neg","F-Mono","G-Pos","G-Neg","G-HBW","F-Vivid","F-Soft","F-Cine","F-Warm","G-Bleach","G-Retro","GB-Cam","GB-Red","GB-Green","GB-Blue","K-P160","K-P400","K-P800","K-Ektar","K-K25","K-K64","K-TriX","K-TMax"};
+constexpr const char* StyleNames[]={"Original","F-Doc","F-Neg","F-Mono","G-Pos","G-Neg","G-HBW","F-Vivid","F-Soft","F-Cine","F-Warm","G-Bleach","G-Retro","GB-Cam","GB-Red","GB-Green","GB-Blue","K-P160","K-P400","K-P800","K-Ektar","K-K25","K-K64","K-TriX","K-TMax","F-Sup400","F-Acros","G-Pos2","G-Neg2"};
 enum class Type : uint8_t { Hello=1, Capture=2, Preview=3, Ack=4, Cancel=5, Lut=6, Start=128, Data=129, End=130, Progress=131, StreamStart=132, StreamEnd=133, Error=255 };
 constexpr size_t MaxPayload = 1024;
 inline uint32_t get32(const uint8_t* p) { return uint32_t(p[0]) | uint32_t(p[1])<<8 | uint32_t(p[2])<<16 | uint32_t(p[3])<<24; }

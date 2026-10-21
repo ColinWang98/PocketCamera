@@ -37,21 +37,25 @@ subprocess.run([str(root / '.tools/ziglang/zig.exe'), 'c++', '-w', '-std=c++17',
                 '-I' + str(root / 'shared'), str(source), '-o', str(exe)], check=True, env=env)
 tables = [tuple(map(int, p)) for p in re.findall(r'\{(\d+),(\d+),(\d+)\}',
           (root / 'shared/film_luts.h').read_text())]
-assert len(tables) == 8 * 17 ** 3
+count = len(generator.PRESETS) + len(generator.STREET_PRESETS)
+assert len(tables) == count * 17 ** 3
 rng = random.Random(20261018)
 points = [(r,g,b) for b in (0,51,102,153,204,255) for g in (0,51,102,153,204,255) for r in (0,51,102,153,204,255)]
 points += [tuple(rng.randrange(256) for _ in range(3)) for _ in range(256)]
-request = ''.join(f'{s} {r} {g} {b}\n' for s in range(17,25) for r,g,b in points)
+request = ''.join(f'{s} {r} {g} {b}\n' for s in range(17,17+count) for r,g,b in points)
 actual = [tuple(map(int, row.split())) for row in subprocess.run([str(exe)], input=request, text=True,
           capture_output=True, check=True).stdout.splitlines()]
-assert len(actual) == 8 * len(points)
+assert len(actual) == count * len(points)
 manifest = json.loads((root / 'third_party/film_luts/manifest.json').read_text())
 total_error = 0
 max_source_error = 0
 for preset, item in enumerate(manifest):
-    path = root / 'third_party/film_luts' / Path(item['path']).name
-    assert hashlib.sha256(path.read_bytes()).hexdigest() == item['sha256']
-    image = Image.open(path).convert('RGB')
+    if 'path' in item:
+        path = root / 'third_party/film_luts' / Path(item['path']).name
+        assert hashlib.sha256(path.read_bytes()).hexdigest() == item['sha256']
+        image = Image.open(path).convert('RGB')
+    else:
+        assert item['name'] in generator.STREET_PRESETS and item['recipe_version'] == 1
     for index, rgb in enumerate(points):
         values = [v * 16 / 255 for v in rgb]
         low = [min(int(v), 15) for v in values]
@@ -65,7 +69,8 @@ for preset, item in enumerate(manifest):
                     for c in range(3): expected[c] += pixel[c]*weight
         got = actual[preset*len(points)+index]
         assert all(abs(got[c]-expected[c]) <= 1.6 for c in range(3)), (item['name'], rgb, got, expected)
-        full = generator.sample_hald(image, tuple(v/255 for v in rgb))
+        full = (generator.sample_hald(image, tuple(v/255 for v in rgb)) if 'path' in item
+                else generator.sample_street(item['name'], tuple(v/255 for v in rgb)))
         errors = [abs(got[c]-full[c]) for c in range(3)]
         total_error += sum(errors)
         max_source_error = max(max_source_error, *errors)

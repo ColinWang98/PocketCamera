@@ -5,7 +5,7 @@
 #include <vector>
 using namespace pocket;
 int main() {
- assert(StyleCount==25);
+ assert(StyleCount==29);
  assert(!std::strcmp(StyleNames[14],"GB-Red"));
  assert(!std::strcmp(StyleNames[15],"GB-Green"));
  assert(!std::strcmp(StyleNames[16],"GB-Blue"));

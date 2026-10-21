@@ -25,5 +25,5 @@ int main(){
         }
         checksum=sum;times[expanded]=std::chrono::duration<double>(std::chrono::steady_clock::now()-begin).count();
     }
-    printf("PASS: all 16777216 RGB colors x 8 LUTs match exactly; host %.3fs -> %.3fs (%.2fx). Table %u bytes.\n",times[0],times[1],times[0]/times[1],unsigned(ExpandedFilmLutBytes));
+    printf("PASS: all 16777216 RGB colors x %u LUTs match exactly; host %.3fs -> %.3fs (%.2fx). Table %u bytes.\n",unsigned(StyleCount-17),times[0],times[1],times[0]/times[1],unsigned(ExpandedFilmLutBytes));
 }

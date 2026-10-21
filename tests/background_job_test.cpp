@@ -14,7 +14,7 @@ int main() {
     job.sourceBytes=0;assert(!validPhotoJob(job));
     job.sourceBytes=5*1024*1024;assert(validPhotoJob(job));
     ++job.sourceBytes;assert(!validPhotoJob(job));
-    job.sourceBytes=100;job.style=25;assert(!validPhotoJob(job));
+    job.sourceBytes=100;job.style=StyleCount;assert(!validPhotoJob(job));
     job.style=18;job.config=511;assert(!validPhotoJob(job));
     job.config=72;job.state=JobState::Failed;assert(validPhotoJob(job));
     assert(canQueuePhoto(31,true));assert(!canQueuePhoto(32,true));assert(canQueuePhoto(32,false));

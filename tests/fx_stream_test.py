@@ -87,7 +87,7 @@ exe=cache/'test.exe'
 subprocess.run([zig,'c++','-w','-O2','-UNDEBUG','-std=c++17',*includes,str(cache/'test.cpp'),str(r/'lib/PY260Camera/conversions/jpge.cpp'),*objects,'-o',str(exe)],check=True,env=env)
 for width,height in [(319,241),(2592,1944)]:
  src=cache/f'source-{width}.jpg';Image.linear_gradient('L').resize((width,height)).convert('RGB').save(src,quality=90)
- styles=range(25) if width==2592 else [0,18]
+ styles=range(29) if width==2592 else [0,18]
  for style in styles:
   cases=[(0,0),(1,0),(2,1),(3,3),(4,3)] if 13<=style<=16 else [(0,0),(2,1),(4,3)]
   for mask,zoom in cases:
@@ -99,4 +99,4 @@ for width,height in [(319,241),(2592,1944)]:
     assert im.size==[(128,112),(128,96),(126,84),(128,72),(112,112)][mask]
   for fault in ['1','2']:
    subprocess.run([str(exe),str(src),str(cache/'cancel.jpg'),str(style),'0','0',fault],check=True)
-print('PASS: real deferred 25-style pipeline, crops/zoom, RGB565 GB, bounded allocations, CAM1 stream length/CRC, and disconnect cleanup')
+print('PASS: real deferred 29-style pipeline, crops/zoom, RGB565 GB, bounded allocations, CAM1 stream length/CRC, and disconnect cleanup')

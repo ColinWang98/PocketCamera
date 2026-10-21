@@ -78,5 +78,37 @@
       1728,
       1728
     ]
+  },
+  {
+    "name": "F-Sup400",
+    "path": "Color/Fuji/Fuji Superia 400 2.png",
+    "url": "https://raw.githubusercontent.com/cedeber/hald-clut/3b3180f82d4dcea1e6e8c5648473539a910d7f49/HaldCLUT/Film%20Simulation/Color/Fuji/Fuji%20Superia%20400%202.png",
+    "sha256": "b3c593577e30f16678f1e14ad8352cb48612918a9be2e2a19ad22658c7b7ea48",
+    "dimensions": [
+      1728,
+      1728
+    ]
+  },
+  {
+    "name": "F-Acros",
+    "path": "Black and White/Fuji/Fuji Neopan Acros 100.png",
+    "url": "https://raw.githubusercontent.com/cedeber/hald-clut/3b3180f82d4dcea1e6e8c5648473539a910d7f49/HaldCLUT/Film%20Simulation/Black%20and%20White/Fuji/Fuji%20Neopan%20Acros%20100.png",
+    "sha256": "753e0feea3cd4d7c03d96a083d0f05f42b95760a6b368e143f01d9e3e7e3edfb",
+    "dimensions": [
+      1728,
+      1728
+    ]
+  },
+  {
+    "name": "G-Pos2",
+    "recipe_version": 1,
+    "license": "GPL-3.0-or-later",
+    "source": "tools/generate_film_luts.py:sample_street"
+  },
+  {
+    "name": "G-Neg2",
+    "recipe_version": 1,
+    "license": "GPL-3.0-or-later",
+    "source": "tools/generate_film_luts.py:sample_street"
   }
 ]

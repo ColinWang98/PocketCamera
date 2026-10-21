@@ -45,7 +45,7 @@ int main(){
    if(reader.type()==Type::Data){size_t n=reader.size()-4;assert(!memcmp(reader.data()+4,reinterpret_cast<const uint8_t*>(FilmLuts[1])+received,n));received+=n;}
  }assert(received==sizeof(FilmLuts[1]));}
  reset();server.params["style"]="16";lutRequest();assert(server.code==400&&wire.empty());
- reset();server.params["style"]="25";lutRequest();assert(server.code==400&&wire.empty());
+ reset();server.params["style"]="29";lutRequest();assert(server.code==400&&wire.empty());
  server.params=oldParams;
  reset();server.params["cfg"]="511";frameRequest();assert(server.code==400&&wire.empty());
  reset();server.params["cfg"]="64";frameRequest();assert(!wire.empty());server.params.erase("cfg");

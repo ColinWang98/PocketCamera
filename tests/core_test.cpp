@@ -43,7 +43,7 @@ int main() {
         auto result=film(p,profile);
         assert(result.r!=p.r || result.g!=p.g || result.b!=p.b);
     }
-    assert(StyleCount==25 && std::strcmp(StyleNames[13],"GB-Cam")==0);
+    assert(StyleCount==29 && std::strcmp(StyleNames[13],"GB-Cam")==0);
     int light=0,dark=0;
     for(int y=0;y<4;y++) for(int x=0;x<4;x++) {
         auto tone=gameBoyTone(128,x,y);
