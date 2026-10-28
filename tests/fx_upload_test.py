@@ -18,6 +18,7 @@ struct HTTPRaw{int status;size_t totalSize=0,currentSize=0;};
 bool connected=true,cameraOK=true,responseStream=false,failAlloc=false,failDeinit=false,failGet=false,failCapacity=false;
 uint32_t ticks=0;int allocs=0,frees=0,returned=0,deinits=0,processed=0;size_t at=0,readLimit=SIZE_MAX,disconnectAt=SIZE_MAX;
 std::vector<uint8_t> input;
+size_t freePsram=0;size_t heap_caps_get_free_size(int){return freePsram;}
 struct Client {bool connected(){return ::connected;}int available(){return ::connected?int(input.size()-at):0;}int read(uint8_t*p,size_t n){n=std::min(readLimit,std::min(n,input.size()-at));memcpy(p,input.data()+at,n);at+=n;if(at>=disconnectAt)::connected=false;return int(n);}void stop(){::connected=false;}void setNoDelay(bool){}};
 struct WebServer{std::map<String,String> heads;size_t len=0;int code=0;String message;String header(const char*p){return heads[p];}int clientContentLength(){return len;}Client client(){return {};}void send(int c,const char*,const char*m){code=c;message=m;}}server;
 struct RequestHandler {virtual bool canHandle(HTTPMethod,String){return false;}virtual bool canRaw(String){return false;}virtual void raw(WebServer&,String,HTTPRaw&){}virtual bool handle(WebServer&,HTTPMethod,String){return false;}};
@@ -40,7 +41,7 @@ struct SerialStub{template<class...A>void printf(const char*,A...){}}Serial;
 #define free trackedFree
 '''+handler+r'''
 #undef free
-void reset(){assert(allocs==frees);server={};connected=cameraOK=true;responseStream=failAlloc=failDeinit=failGet=failCapacity=false;at=ticks=0;readLimit=disconnectAt=SIZE_MAX;returned=deinits=processed=0;retainedPhoto=&frame;held=true;frameGets=0;std::fill(frameStorage.begin(),frameStorage.end(),0xa5);input={0xff,0xd8,0xff,0xc0,0,17,8,7,0x98,10,0x20,3,1,0x22,0,2,0x11,1,3,0x11,1,0xff,0xda,0,2,0,0xff,0xd9};server.len=input.size();server.heads["X-Camera-Key"]=CameraKey;server.heads["Content-Type"]="application/octet-stream";server.heads["X-Camera-Job"]="7,18,0,2,72,"+std::to_string(crc32(input.data(),input.size()))+","+std::to_string(input.size());}
+void reset(){assert(allocs==frees);server={};connected=cameraOK=true;responseStream=failAlloc=failDeinit=failGet=failCapacity=false;freePsram=0;at=ticks=0;readLimit=disconnectAt=SIZE_MAX;returned=deinits=processed=0;retainedPhoto=&frame;held=true;frameGets=0;std::fill(frameStorage.begin(),frameStorage.end(),0xa5);input={0xff,0xd8,0xff,0xc0,0,17,8,7,0x98,10,0x20,3,1,0x22,0,2,0x11,1,3,0x11,1,0xff,0xda,0,2,0,0xff,0xd9};server.len=input.size();server.heads["X-Camera-Key"]=CameraKey;server.heads["Content-Type"]="application/octet-stream";server.heads["X-Camera-Job"]="7,18,0,2,72,"+std::to_string(crc32(input.data(),input.size()))+","+std::to_string(input.size());}
 void run(FxUploadHandler& h){HTTPRaw raw{RAW_START};h.raw(server,"/fx-job",raw);assert(raw.totalSize==server.len);raw.status=RAW_END;h.raw(server,"/fx-job",raw);h.handle(server,HTTP_POST,"/fx-job");}
 int main(){
  FxUploadHandler h;
@@ -65,8 +66,14 @@ int main(){
  reset();cameraOK=false;run(h);assert(server.code==503&&!processed&&!returned);
  reset();input[3]=0xc2;server.heads["X-Camera-Job"]="7,18,0,2,72,"+std::to_string(crc32(input.data(),input.size()))+","+std::to_string(input.size());run(h);assert(server.code==400&&!processed&&allocs==frees);
  for(int i=0;i<30;++i){reset();run(h);assert(processed==1&&allocs==frees&&!held&&returned==1&&cameraOK&&!deinits);}
+ // A saved JPEG must process without a fresh sensor frame when PSRAM can hold it.
+ reset();freePsram=1024*1024;cameraOK=false;failGet=true;run(h);assert(processed==1&&frameGets==0&&returned==0&&allocs==frees);
+ reset();freePsram=1024*1024;input[10]^=1;run(h);assert(server.code==400&&!processed&&allocs==frees&&!returned);
+ reset();freePsram=1024*1024;readLimit=7;disconnectAt=7;run(h);assert(server.code==408&&!processed&&allocs==frees&&!returned);
+ reset();freePsram=1024*1024;failAlloc=true;run(h);assert(processed==1&&returned==1&&allocs==frees);
+ for(int i=0;i<30;++i){reset();freePsram=1024*1024;run(h);assert(processed==1&&allocs==frees&&returned==0&&frameGets==0);}
 }'''
 source=r/'.cache/fx_upload_test.cpp';source.write_text(fixture);exe=source.with_suffix('.exe');env=os.environ.copy();env['ZIG_GLOBAL_CACHE_DIR']=str(r/'.cache/zig-host')
 subprocess.run([str(r/'.tools/ziglang/zig.exe'),'c++','-w','-O2','-UNDEBUG','-std=c++17','-I'+str(r/'shared'),str(source),'-o',str(exe)],check=True,env=env)
 subprocess.run([str(exe)],check=True)
-print('PASS: actual raw handler borrows/returns sole5MiB driverbuffer; length/CRC/auth/timeout/cancel/capacity faults; guardbytes and30cycles withoutdeinit oruploadallocation')
+print('PASS: raw handler uses owned PSRAM without sensor acquisition, frees on faults, falls back to sole5MiB frame, and survives 30 cycles per path')

@@ -4,12 +4,13 @@ import os, subprocess
 root=Path(__file__).resolve().parents[1]
 text=(root/'firmware/adv/main.cpp').read_text()
 routes=text[text.index('bool allowedPath('):text.index('void toggleServer(')]
-listing=text[text.index('void listFiles('):text.index('SpeakerOutput audioOut;')]
+listing=text[text.index('void listFiles('):text.index('void galleryReplace(',text.index('void listFiles('))]
 fixture=r'''
 #include <algorithm>
 #include <cassert>
 #include <cctype>
 #include <cstdio>
+#include <cstring>
 #include <functional>
 #include <fstream>
 #include <map>
@@ -65,6 +66,13 @@ struct Server {
 } server;
 String serverPass="password",listedDirectory;
 bool sdOK=true,galleryListDirty=true;int fileIndex=0;std::vector<String> files;void message(const char*){}
+bool galleryManaged[200]{};File listDirectory;String listExtension;bool dirty=false,playRecordingAfterScan=false,recordOn=false;
+int galleryPage=0;enum class Page {Gallery,Recorder};Page page=Page::Gallery;
+struct {void cancel(){}}galleryReader;
+void playFile(const String&){}
+void galleryReplace(const String& id,const String& name){for(auto& p:files)if(p==id+"_ORIG.jpg"||p==id+"_FX.jpg")p=name;}
+bool matchesCapture(const String& p,const String& id){return p==id||p==id+"_ORIG.jpg"||p==id+"_FX.jpg";}
+String captureId(const String& p){return p.endsWith("_ORIG.jpg")?p.substring(0,p.length()-9):p.endsWith("_FX.jpg")?p.substring(0,p.length()-7):p;}
 '''+listing+routes+r'''
 int main(){
  setupServer();sdOK=false;server.get("/health");
@@ -72,7 +80,7 @@ int main(){
  for(auto dir:{"/DCIM","/Music","/Recordings","/Video"})SD.directory(dir);
  SD.add("/DCIM","/DCIM/one_ORIG.jpg");SD.add("/DCIM","/DCIM/one_FX.jpg");
  SD.add("/DCIM","/DCIM/two_ORIG.jpg");SD.add("/DCIM","/DCIM/two_FX.jpg.part");
- listFiles("/DCIM",".jpg");
+ listFiles("/DCIM",".jpg");while(listDirectory)listStep();
  assert(files.size()==2&&files[0]=="/DCIM/one_FX.jpg"&&files[1]=="/DCIM/two_ORIG.jpg");
  assert(SD.exists("/DCIM/one_ORIG.jpg"));
  SD.files.clear();for(auto dir:{"/DCIM","/Music","/Recordings","/Video"})SD.directory(dir);

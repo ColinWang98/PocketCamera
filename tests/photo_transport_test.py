@@ -25,7 +25,7 @@ int snapshotProfile=17,snapshotZoom=1,snapshotMask=2,profile=5,zoom=3,compositio
 ScrollControl scrollControl;int snapshotExposure=-2;
 CaptureSettings captureSettings,snapshotSettings;
 uint8_t* previewLut=nullptr;int previewLutStyle=-1,requestedPreviewStyle=0;
-constexpr size_t JpegCapacity=96*1024;uint8_t storage[JpegCapacity];uint8_t* jpegBuffer=storage;
+constexpr size_t JpegCapacity=96*1024;size_t jpegCapacity=JpegCapacity;uint8_t storage[JpegCapacity];uint8_t* jpegBuffer=storage;
 struct {template<class... Args>void printf(const char*,Args...) {}} Serial;
 bool previewLutPending=false,previewLocalFrame=false,localPreviewDisabled=false;
 uint32_t previewRequestAt=0;uint32_t micros(){return 0;}
@@ -58,6 +58,7 @@ int main(){
  complete();assert(requestImage(false));assert(previewLutPending&&!localPreviewDisabled&&previewLut==storage+JpegCapacity-PreviewLutBytes);
  previewLut=nullptr;jpegBuffer=nullptr;previewLutStyle=-1;
  complete();assert(requestImage(false));assert(localPreviewDisabled&&!previewLocalFrame&&queued.style==18);
+ complete();jpegCapacity=40960;int queuedBefore=calls;assert(!requestImage(false)&&calls==queuedBefore&&!requestPending);jpegCapacity=JpegCapacity;
  complete();cameraNetwork=CameraNetwork::Off;int before=calls;assert(!requestImage(true,true)&&calls==before&&!requestPending);
  puts("PASS: actual ADV request snapshots photo options, resets SD/stream state, preserves preview/LUT fallback and sends legacy defaults through production queue");
 }

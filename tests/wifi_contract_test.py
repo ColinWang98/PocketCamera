@@ -31,7 +31,7 @@ int main() {
         assert(parseCameraRequest("1","preview",style,"0","0",StyleCount,r));
         assert(parseCameraRequest("1","capture",style,"3","0",StyleCount,r));
     }
-    assert(!parseCameraRequest("1","preview","25","0","0",StyleCount,r));
+    assert(!parseCameraRequest("1","preview","29","0","0",StyleCount,r));
     assert(!parseCameraRequest("1","preview","0","4","0",StyleCount,r));
     assert(!parseCameraRequest("1","preview","0","0","2",StyleCount,r));
     assert(!parseCameraRequest("1","preview","0","0","1",StyleCount,r));

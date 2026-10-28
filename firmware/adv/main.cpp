@@ -32,6 +32,8 @@
 #include "local_preview.h"
 #include "PhotoJobs.h"
 #include "GalleryActions.h"
+#include "DeleteBatch.h"
+#include "OriginalCleanup.h"
 #include "photo_crop.h"
 #include "mode_cards.h"
 
@@ -164,9 +166,11 @@ bool scanStarting=false;
 uint32_t scanPreparedAt=0;
 int networkCount=0;
 std::vector<String> files;
+bool galleryManaged[200]{};
 File imageFile,recordFile,videoFile;
 int recordPeak=0;
 uint8_t* jpegBuffer=nullptr;
+size_t jpegCapacity=0;
 uint8_t* previewLut=nullptr;
 int previewLutStyle=-1,requestedPreviewStyle=0;
 bool previewLutPending=false,previewLocalFrame=false,localPreviewDisabled=false;
@@ -180,6 +184,16 @@ VideoMic videoMic;
 uint32_t videoFrames=0,videoAudioSamples=0,videoMicStarted=0;
 bool videoWarming=false,videoDraining=false;
 
+#include "GalleryReader.h"
+GalleryReader galleryReader;
+DeleteBatch deleteBatch;
+OriginalCleanup originalCleanup;
+std::vector<String> gallerySelected;
+bool galleryMulti=false,queueRetry=false;
+File listDirectory;
+String listExtension;
+bool playRecordingAfterScan=false;
+void playFile(const String& path);
 PhotoJobs photoJobs;
 PhotoJob backgroundJob;
 String backgroundBase;
@@ -191,7 +205,13 @@ uint32_t uploadFed=0,backgroundAt=0,queueWaitAt=0,photoUiDrawAt=0;
 size_t sdBuffered=0;
 uint32_t sdWriteUs=0,bootToken=0,originalPhotoBytes=0,originalPhotoCRC=0,totalPhotoWriteUs=0;
 constexpr size_t SdWriteBufferBytes=8192;
+constexpr size_t MaintenanceScratchOffset=32768;
+constexpr size_t BackgroundScratchBytes=MaintenanceScratchOffset+SdWriteBufferBytes;
+static_assert(MaintenanceScratchOffset+SdWriteBufferBytes<=JpegCapacity-PreviewLutBytes,"CRC scratch must not overlap transport, gallery or preview LUT");
 static_assert(JpegCapacity>=2*PreviewLutBytes && SdWriteBufferBytes<=JpegCapacity-PreviewLutBytes,"Preview LUT must not overlap upload/write scratch or its receive source");
+String galleryId(int index){return galleryManaged[index]?photoStem(files[index]):files[index];}
+void galleryReplace(const String& base,const String& finalName);
+void stopSelectedBackground(const std::vector<String>& selection);
 void backgroundTick();
 void pauseBackground();
 bool finishBackground();
@@ -206,6 +226,15 @@ void initializeUiBuffer() {
         screen.setColorDepth(depth);
         if(screen.createSprite(240,135)) {screenReady=true;break;}
     }
+}
+bool resizeJpegBuffer(size_t capacity) {
+    if(jpegBuffer && jpegCapacity==capacity)return true;
+    galleryReader.cancel();
+    auto resized=static_cast<uint8_t*>(realloc(jpegBuffer,capacity));
+    if(!resized)return false;
+    jpegBuffer=resized;jpegCapacity=capacity;
+    previewLut=nullptr;previewLutStyle=-1;previewLutPending=previewLocalFrame=false;
+    return true;
 }
 void beginPreviewBuffer() {
     previewBufferOK=screenReady;
@@ -258,26 +287,45 @@ void footer(const String& s) {
     screen.setCursor(2,124); screen.print(s.substring(0,39));
 }
 void listFiles(const char* directory,const char* extension) {
-    if(String(directory)=="/DCIM" && listedDirectory==directory && !galleryListDirty)return;
-    files.clear(); fileIndex=0;
-    listedDirectory="";
-    if(!sdOK) { message("Insert FAT32 SD and reboot"); return; }
-    File dir=SD.open(directory);
-    if(!dir) return;
-    for(File f=dir.openNextFile();f && files.size()<200;f=dir.openNextFile()) {
-        if(!f.isDirectory()) {
-            String n=f.name(); if(!n.startsWith("/")) n=String(directory)+"/"+n;
-            String lower=n; lower.toLowerCase();
-            // One finished picture per shot; keep an orphan original visible after an FX failure.
-            if(String(directory)=="/DCIM" && lower.endsWith("_orig.jpg") && SD.exists(n.substring(0,n.length()-9)+"_FX.jpg")) { f.close();continue; }
-            if(!extension || lower.endsWith(extension) || (String(directory)=="/Music" && lower.endsWith(".wav"))) files.push_back(n);
-        }
-        f.close();
-    }
-    dir.close();
-    std::sort(files.begin(),files.end(),[](const String& a,const String& b){return a.compareTo(b)<0;});
-    listedDirectory=directory;
+    if(String(directory)==listedDirectory && (String(directory)!="/DCIM" || !galleryListDirty))return;
+    listDirectory.close();galleryReader.cancel();files.clear();files.reserve(200);memset(galleryManaged,0,sizeof(galleryManaged));fileIndex=0;
+    listedDirectory=directory;listExtension=extension?extension:"";
+    if(!sdOK){message("Insert FAT32 SD and reboot");return;}
+    listDirectory=SD.open(directory);
     if(listedDirectory=="/DCIM")galleryListDirty=false;
+}
+void listStep() {
+    File f=listDirectory.openNextFile();
+    if(!f || files.size()==200){f.close();listDirectory.close();dirty=true;
+        if(playRecordingAfterScan){playRecordingAfterScan=false;if(page==Page::Recorder && !recordOn && !files.empty())playFile(files.back());}return;}
+    bool directory=f.isDirectory();String n=f.name();f.close();if(directory)return;
+    if(!n.startsWith("/"))n=listedDirectory+"/"+n;
+    String lower=n;lower.toLowerCase();
+    if(listExtension.length() && !lower.endsWith(listExtension.c_str()) && !(listedDirectory=="/Music"&&lower.endsWith(".wav")))return;
+    String id=listedDirectory=="/DCIM"?captureId(n):n;
+    if(listedDirectory=="/DCIM") {
+        if(lower.endsWith("_orig.jpg") && id!=n && SD.exists(id+"_FX.jpg"))return;
+        for(unsigned i=0;i<files.size();++i)if(matchesCapture(files[i],id)) {
+            if(n.endsWith("_FX.jpg"))galleryReplace(id,n);return;
+        }
+    }
+    String cursor=files.empty()?String(""):files[fileIndex];
+    auto at=std::lower_bound(files.begin(),files.end(),n,[](const String& a,const String& b){return a.compareTo(b)<0;});
+    if(at!=files.end()&&*at==n)return;unsigned index=at-files.begin();files.insert(at,n);
+    for(unsigned i=files.size()-1;i>index;--i)galleryManaged[i]=galleryManaged[i-1];galleryManaged[index]=id!=n;
+    if(cursor.length())fileIndex=std::find(files.begin(),files.end(),cursor)-files.begin();
+    galleryPage=-1;dirty=true;
+}
+void galleryReplace(const String& base,const String& finalName) {
+    if(listedDirectory!="/DCIM"){galleryListDirty=true;return;}
+    for(unsigned i=0;i<files.size();++i)if(matchesCapture(files[i],base)) {
+        if(files[i]==finalName)return;
+        files[i]=finalName;galleryManaged[i]=true;
+        if(page==Page::Gallery && (int(i)/8==fileIndex/8 || int(i)==gallerySingleIndex)) {
+            galleryReader.cancel();galleryPage=gallerySingleIndex=-1;dirty=true;
+        }
+        return;
+    }
 }
 
 SpeakerOutput audioOut;
@@ -564,7 +612,7 @@ void abortImage(const String& why) {
     bool failedPhoto=savePhoto;
     if(backgroundActive) {
         uploadFile.close();backgroundJob.state=JobState::Failed;
-        backgroundJob.activeMs+=millis()-backgroundAt;
+        backgroundJob.activeMs+=millis()-backgroundAt;++backgroundJob.retries;
         photoJobs.store(backgroundBase,backgroundJob);
         backgroundActive=false;backgroundHeld=true;
     }
@@ -580,7 +628,7 @@ void abortImage(const String& why) {
     if(failedPhoto) photoSound(PhotoCue::Failed);
 }
 bool requestImage(bool save,bool high=false) {
-    if(requestPending || cameraNetwork!=CameraNetwork::Ready || !cameraTransportOK) return false;
+    if(requestPending || cameraNetwork!=CameraNetwork::Ready || !cameraTransportOK || jpegCapacity<JpegCapacity) return false;
     requestPending=true; receivedStart=false; savePhoto=save; received=expected=0; imageCRC=0xffffffffu;
     lastPacket=millis(); ++requestId; receiver.reset();sdBuffered=0;sdWriteUs=0;streamingImage=false;
     bool originalVideo=page==Page::Video;
@@ -692,30 +740,13 @@ void saveVideoFrame() {
     while(videoFrames<slot && !videoWriteFailed) writeVideoChunk(nullptr,0,false);
     if(writeVideoChunk(jpegBuffer,received,false)) ++videoCapturedFrames;
 }
+Crop galleryCrop(const String& path,bool& waiting,uint32_t& signature);
 bool drawPhotoFile(const String& path,PhotoRect rect,bool* waitingOut=nullptr) {
-    File f=SD.open(path);
-    if(!f) return false;
-    screen.fillRect(rect.x,rect.y,rect.w,rect.h,TFT_BLACK);
-    PhotoJob pending;bool waiting=path.endsWith("_ORIG.jpg") && photoJobs.load(path.substring(0,path.length()-9),pending) && pending.state!=JobState::Done;
+    bool waiting=false;uint32_t signature;auto crop=galleryCrop(path,waiting,signature);
     if(waitingOut)*waitingOut=waiting;
-    bool ok;
-    if(waiting) {
-        auto crop=photoCrop(pending.sourceWidth,pending.sourceHeight,pending.zoom,pending.mask);
-        if(isGameBoyStyle(pending.style)) {
-            crop=centerCrop((pending.sourceWidth+7)/8,(pending.sourceHeight+7)/8,pending.zoom);
-            if(crop.w*112>crop.h*128) {int w=crop.h*128/112;crop.x+=(crop.w-w)/2;crop.w=w;}
-            else {int h=crop.w*112/128;crop.y+=(crop.h-h)/2;crop.h=h;}
-            auto logical=photoCrop(128,112,0,pending.mask);
-            int x=crop.x+logical.x*crop.w/128,y=crop.y+logical.y*crop.h/112;
-            int right=crop.x+(logical.x+logical.w)*crop.w/128,bottom=crop.y+(logical.y+logical.h)*crop.h/112;
-            crop={x*8,y*8,(right-x)*8,(bottom-y)*8};
-        }
-        float scale=std::min(float(rect.w)/crop.w,float(rect.h)/crop.h);
-        int w=std::max(1,int(crop.w*scale)),h=std::max(1,int(crop.h*scale));
-        ok=screen.drawJpg(&f,rect.x+(rect.w-w)/2,rect.y+(rect.h-h)/2,w,h,int(crop.x*scale),int(crop.y*scale),scale,scale,datum_t::top_left);
-    } else ok=screen.drawJpg(&f,rect.x,rect.y,rect.w,rect.h,0,0,0.0f,0.0f,datum_t::middle_center);
-    f.close(); return ok;
+    return galleryReader.begin(path,rect,crop,false,signature,jpegBuffer?jpegBuffer+SdWriteBufferBytes:nullptr);
 }
+
 void startPhotoReview(const String& path) {
     if(page!=Page::Photo) return;
     auto viewport=previewViewport(previewMode);
@@ -732,7 +763,7 @@ void queuePhoto() {
         return;
     }
     deferShot=camera.deferredCapability()==1;
-    if(!canQueuePhoto(pendingJobs,profile||zoom||compositionMask)) {message("FX queue full (32) - process first",true);return;}
+    if(!photoJobs.ready() || ((profile||zoom||compositionMask) && photoJobs.full()) || !canQueuePhoto(pendingJobs,profile||zoom||compositionMask)) {message(photoJobs.scanning()?"Recovering SD queue...":"FX queue full (32) - process first",true);return;}
     photoBase=uniquePath("/DCIM",""); snapshotProfile=profile; snapshotZoom=zoom; snapshotMask=compositionMask; snapshotExposure=scrollControl.exposure; snapshotSettings=captureSettings;
     photoProgress={};photoStarted=millis();photoTransferMs=0;photoTransferActive=false;photoTimingAvailable=false;
     originalPhotoBytes=originalPhotoCRC=totalPhotoWriteUs=0;
@@ -740,6 +771,7 @@ void queuePhoto() {
 }
 void photoInteractionTick() {
     if(page!=Page::Photo) return;
+    if(photoReview && galleryReader.active()){photoReviewStarted=millis();return;}
     if(photoReview && !photoReviewActive(millis(),photoReviewStarted)) {
         photoReview=false;message("Live view - G grid / M frame / T timer");
     }
@@ -753,75 +785,148 @@ void photoInteractionTick() {
     photoSound(left<=3?PhotoCue::CountdownNear:PhotoCue::Countdown);
     message(String("Self timer ")+String(left)+"s - Enter cancels");
 }
+bool galleryChecked(const String& path) {
+    auto it=std::find(files.begin(),files.end(),path);if(it==files.end())return false;
+    auto id=galleryId(it-files.begin());return std::find(gallerySelected.begin(),gallerySelected.end(),id)!=gallerySelected.end();
+}
+void galleryToggle() {
+    if(files.empty() || deleteBatch.held())return;
+    String id=galleryId(fileIndex);auto it=std::find(gallerySelected.begin(),gallerySelected.end(),id);
+    if(it==gallerySelected.end())gallerySelected.push_back(id);else gallerySelected.erase(it);dirty=true;
+}
+void gallerySelectPage() {
+    bool all=true;int first=fileIndex/8*8,end=std::min(first+8,int(files.size()));
+    for(int i=first;i<end;++i)all=all&&galleryChecked(files[i]);
+    for(int i=first;i<end;++i){String id=galleryId(i);auto it=std::find(gallerySelected.begin(),gallerySelected.end(),id);
+        if(all){if(it!=gallerySelected.end())gallerySelected.erase(it);}else if(it==gallerySelected.end())gallerySelected.push_back(id);}
+    dirty=true;
+}
 void beginGalleryDelete() {
-    if(files.empty())return;
-    pauseBackground();galleryDeletePath=files[fileIndex];galleryDeleteOpen=true;galleryDeleteFailed=false;dirty=true;
+    if(files.empty() || deleteBatch.held() || originalCleanup.active())return;
+    if(galleryMulti && gallerySelected.empty()){message("Select photos first");return;}
+    galleryDeletePath=files[fileIndex];galleryDeleteOpen=true;galleryDeleteFailed=false;galleryReader.cancel();dirty=true;
 }
 void cancelGalleryDelete() {
     galleryDeleteOpen=galleryDeleteFailed=false;galleryDeletePath="";galleryPage=gallerySingleIndex=-1;dirty=true;
 }
 void confirmGalleryDelete() {
     if(!galleryDeleteOpen)return;
-    int oldIndex=fileIndex;
-    bool ok=deleteGalleryPhoto(photoJobs,galleryDeletePath);
-    pendingJobs=photoJobs.count();
-    if(!ok)backgroundHeld=true;
-    galleryListDirty=true;listFiles("/DCIM",".jpg");
-    fileIndex=std::min(oldIndex,std::max(0,int(files.size())-1));
-    if(ok)cancelGalleryDelete();else galleryDeleteFailed=true;
-    message(ok?"Photo deleted":"Delete incomplete / Enter retries",!ok);
+    std::vector<String> selection=galleryMulti?std::move(gallerySelected):std::vector<String>{galleryId(fileIndex)};
+    stopSelectedBackground(selection);
+    bool ok=deleteBatch.begin(std::move(selection));cancelGalleryDelete();message(ok?"Deleting / Q pauses":"Delete journal failed",!ok);
+}
+Crop galleryCrop(const String& path,bool& waiting,uint32_t& signature) {
+    PhotoJob job;waiting=false;signature=0;Crop crop{};
+    if(!photoJobs.load(captureId(path),job))return crop;
+    signature=path.endsWith("_FX.jpg")?job.fxCRC:job.sourceCRC;
+    waiting=path.endsWith("_ORIG.jpg") && job.state!=JobState::Done;
+    if(!waiting)return crop;
+    crop=photoCrop(job.sourceWidth,job.sourceHeight,job.zoom,job.mask);
+    if(isGameBoyStyle(job.style)) {
+        crop=centerCrop((job.sourceWidth+7)/8,(job.sourceHeight+7)/8,job.zoom);
+        if(crop.w*112>crop.h*128){int w=crop.h*128/112;crop.x+=(crop.w-w)/2;crop.w=w;}
+        else {int h=crop.w*112/128;crop.y+=(crop.h-h)/2;crop.h=h;}
+        auto logical=photoCrop(128,112,0,job.mask);
+        int x=crop.x+logical.x*crop.w/128,y=crop.y+logical.y*crop.h/112;
+        int right=crop.x+(logical.x+logical.w)*crop.w/128,bottom=crop.y+(logical.y+logical.h)*crop.h/112;
+        crop={x*8,y*8,(right-x)*8,(bottom-y)*8};
+    }
+    signature^=crc32(reinterpret_cast<const uint8_t*>(&crop),sizeof(crop));return crop;
+}
+bool startGalleryImage(int index,PhotoRect rect,bool thumb,bool& waiting) {
+    uint32_t signature;auto crop=galleryCrop(files[index],waiting,signature);
+    return galleryReader.begin(files[index],rect,crop,thumb,signature,jpegBuffer?jpegBuffer+SdWriteBufferBytes:nullptr);
 }
 void drawGallery() {
+    if(originalCleanup.state!=OriginalCleanup::Idle) {
+        screen.fillScreen(CameraGuiBackground);screen.setTextColor(CameraGuiText,CameraGuiBackground);screen.setTextSize(1);screen.setCursor(6,12);
+        screen.print("CLEAN VERIFIED OLD ORIGINALS");screen.setCursor(6,36);
+        screen.printf("Eligible %u  %llu KiB",originalCleanup.count(),originalCleanup.reclaim/1024);
+        screen.setCursor(6,57);screen.printf("Cleaned %u  skipped %u  failed %u",originalCleanup.cleaned,originalCleanup.skipped,originalCleanup.failed);
+        footer(originalCleanup.state==OriginalCleanup::Confirm?"Enter clean  Q cancel":originalCleanup.state==OriginalCleanup::Finished?"Q close":"Checking / cleaning... Q stops");return;
+    }
     if(galleryDeleteOpen) {
         screen.fillScreen(CameraGuiBackground);screen.setFont(&fonts::Font0);screen.setTextSize(1);
-        screen.setTextColor(CameraGuiAmber,CameraGuiBackground);screen.setCursor(12,14);screen.print(galleryDeleteFailed?"DELETE INCOMPLETE / SD ERROR":"DELETE THIS PHOTO?");
-        screen.setTextColor(CameraGuiText,CameraGuiBackground);screen.setCursor(12,40);screen.print("Original + filter + photo settings");
-        screen.setCursor(12,58);screen.print(galleryDeleteFailed?"Remaining files kept. Enter retries.":"This cannot be undone.");
-        screen.setCursor(12,81);screen.print(galleryDeletePath.substring(6,37));
+        screen.setTextColor(CameraGuiAmber,CameraGuiBackground);screen.setCursor(12,14);screen.printf("DELETE %u PHOTO(S)?",unsigned(galleryMulti?gallerySelected.size():1));
+        screen.setTextColor(CameraGuiText,CameraGuiBackground);screen.setCursor(12,40);screen.print("Original + FX + settings + cache");
+        screen.setCursor(12,65);screen.print("This cannot be undone.");
         footer("Enter DELETE  Q / ` cancel");return;
     }
     if(!galleryGrid) {
         if(gallerySingleIndex!=fileIndex) {
-            screen.fillScreen(TFT_BLACK);gallerySingleIndex=fileIndex;gallerySinglePending=false;
-            if(!files.empty())drawPhotoFile(files[fileIndex],{0,0,240,120},&gallerySinglePending);
+            galleryReader.cancel();screen.fillScreen(TFT_BLACK);gallerySingleIndex=fileIndex;gallerySinglePending=false;
+            if(!files.empty())startGalleryImage(fileIndex,{0,0,240,120},false,gallerySinglePending);
         }
-        footer((files.empty()?String(""):String(files[fileIndex].endsWith("_FX.jpg")?"FX ":gallerySinglePending?"WAIT ":"ORIG "))+"Enter grid  D delete  , / next");return;
+        footer("Enter grid  D delete  , / next");return;
     }
-    gallerySingleIndex=-1;
-    int group=fileIndex/8;
+    gallerySingleIndex=-1;int group=fileIndex/8;
     if(galleryPage!=group) {
-        galleryPage=group;galleryThumbNext=group*8;galleryThumbEnd=std::min(int(files.size()),group*8+8);
-        galleryThumbAt=millis()+100;
+        galleryReader.cancel();galleryPage=group;galleryThumbNext=group*8;galleryThumbEnd=std::min(int(files.size()),group*8+8);galleryThumbAt=millis()+100;
         screen.fillScreen(CameraGuiBackground);screen.setFont(&fonts::Font0);screen.setTextSize(1);
         screen.setTextColor(CameraGuiText,CameraGuiBackground);screen.setCursor(4,4);
-        screen.printf("GALLERY  %d/%d   %u photos",group+1,std::max(1,(int(files.size())+7)/8),unsigned(files.size()));
-        for(int i=0;i<8;++i) {
-            auto r=galleryTile(i);screen.fillRect(r.x,r.y,r.w,r.h,CameraGuiPanel);
-            int index=group*8+i;
-            if(index<int(files.size())) {screen.setCursor(r.x+4,r.y+33);screen.printf("%s %03d",files[index].endsWith("_FX.jpg")?"FX":"IMG",index+1);}
-        }
-        if(files.empty()) {screen.setCursor(80,57);screen.print("No photos");}
+        screen.printf("%s %d/%d  %u/200 loaded",galleryMulti?"SELECT":"GALLERY",group+1,std::max(1,(int(files.size())+7)/8),unsigned(files.size()));
+        for(int i=0;i<8;++i){auto r=galleryTile(i);screen.fillRect(r.x,r.y,r.w,r.h,CameraGuiPanel);int index=group*8+i;
+            if(index<int(files.size())){screen.setCursor(r.x+4,r.y+33);screen.printf("%s %03d",files[index].endsWith("_FX.jpg")?"FX":"IMG",index+1);}}
+        if(files.empty()){screen.setCursor(80,57);screen.print(listDirectory?"Loading...":"No photos");}
     }
-    for(int i=0;i<8;++i) {
-        auto r=galleryTile(i);
-        screen.drawRect(r.x,r.y,r.w,r.h,group*8+i==fileIndex&&!files.empty()?CameraGuiGreen:CameraGuiMuted);
-    }
-    footer("Wheel page  Enter view  D delete");
+    for(int i=0;i<8;++i){auto r=galleryTile(i);int index=group*8+i;
+        screen.drawRect(r.x,r.y,r.w,r.h,index==fileIndex&&!files.empty()?CameraGuiGreen:CameraGuiMuted);
+        if(galleryMulti && index<int(files.size())){screen.fillRect(r.x+r.w-11,r.y+2,9,9,galleryChecked(files[index])?CameraGuiAmber:CameraGuiPanel);}}
+    if(deleteBatch.held())footer(String("Delete ")+deleteBatch.completed+" / "+deleteBatch.count()+" Q pause R retry");
+    else footer(galleryMulti?String("A page  D delete  B exit  #")+gallerySelected.size():"B select  C clean  Enter view  D del");
 }
 void galleryTick() {
-    if(page!=Page::Gallery || galleryDeleteOpen || !galleryGrid || galleryThumbNext>=galleryThumbEnd || int32_t(millis()-galleryThumbAt)<0) return;
-    int index=galleryThumbNext++;auto tile=galleryTile(index%8);uiDirty=true;
-    bool waiting=false;
-    if(!drawPhotoFile(files[index],{tile.x+3,tile.y+2,tile.w-6,29},&waiting)) {
-        screen.setTextSize(1);screen.setTextColor(CameraGuiAmber,CameraGuiPanel);
-        screen.setCursor(tile.x+4,tile.y+12);screen.print("NO JPEG");
+    if(page!=Page::Gallery || galleryDeleteOpen || originalCleanup.state!=OriginalCleanup::Idle)return;
+    if(galleryReader.active()){galleryReader.step();if(millis()-galleryThumbAt>=100 || !galleryReader.active()){footerOnlyFlush=photoOnlyFlush=false;uiDirty=true;galleryThumbAt=millis();}return;}
+    if(!galleryGrid || galleryThumbNext>=galleryThumbEnd || int32_t(millis()-galleryThumbAt)<0)return;
+    int index=galleryThumbNext++;if(index>=int(files.size()))return;
+    auto tile=galleryTile(index%8);bool waiting=false;
+    bool ok=startGalleryImage(index,{tile.x+3,tile.y+2,tile.w-6,29},true,waiting);
+    if(!ok){screen.setTextColor(CameraGuiAmber,CameraGuiPanel);screen.setCursor(tile.x+4,tile.y+12);screen.print("NO JPEG");}
+    if(waiting){screen.fillRect(tile.x+3,tile.y+32,tile.w-6,9,CameraGuiPanel);screen.setTextColor(CameraGuiAmber,CameraGuiPanel);screen.setCursor(tile.x+4,tile.y+33);screen.printf("WAIT %03d",index+1);}
+    footerOnlyFlush=photoOnlyFlush=false;uiDirty=true;
+}
+void maintenanceTick() {
+    uint32_t started=micros();size_t bytes=0;
+    // Network consumption has already run. Never reuse scratch during preview.
+    while(micros()-started<4000 && bytes<32768) {
+        uint32_t before=micros();const char* task="idle";
+        if(deleteBatch.busy()) {
+            task="delete";deleteBatch.step(photoJobs);
+            if(deleteBatch.changed.length()) {
+                const auto id=deleteBatch.changed;
+                String cursor=files.empty()?String(""):files[fileIndex];
+                for(unsigned i=0;i<files.size();)if(matchesCapture(files[i],id)) {
+                    files.erase(files.begin()+i);for(unsigned k=i;k<files.size();++k)galleryManaged[k]=galleryManaged[k+1];
+                } else ++i;
+                auto position=std::find(files.begin(),files.end(),cursor);if(position!=files.end())fileIndex=position-files.begin();
+                gallerySelected.erase(std::remove(gallerySelected.begin(),gallerySelected.end(),id),gallerySelected.end());
+                fileIndex=std::min(fileIndex,std::max(0,int(files.size())-1));galleryReader.cancel();galleryPage=gallerySingleIndex=-1;dirty=true;
+            }
+        } else if(photoReview && galleryReader.active() && page==Page::Photo) {task="review-mcu";galleryReader.step();bytes+=512;if(millis()-galleryThumbAt>=100||!galleryReader.active()){galleryThumbAt=millis();footerOnlyFlush=photoOnlyFlush=false;uiDirty=true;}}
+        else if(!requestPending && !savePhoto && jpegBuffer && photoJobs.scanning()) {
+            task="queue-recovery";photoJobs.recoveryStep(jpegBuffer+MaintenanceScratchOffset,SdWriteBufferBytes);bytes+=SdWriteBufferBytes;
+        } else if((page==Page::Home||page==Page::Gallery) && originalCleanup.active() && originalCleanup.state!=OriginalCleanup::Confirm && jpegBuffer) {
+            task="original-cleanup";originalCleanup.step(photoJobs,jpegBuffer+MaintenanceScratchOffset,SdWriteBufferBytes);bytes+=SdWriteBufferBytes;
+            if(originalCleanup.state==OriginalCleanup::Confirm||originalCleanup.state==OriginalCleanup::Finished)dirty=true;
+        } else if(listDirectory && (page==Page::Gallery || page==Page::Music || page==Page::Recorder)) {task="directory";listStep();}
+        else if(queueRetry && !backgroundActive) {task="queue-retry";backgroundHeld=!photoJobs.retryFailed();queueRetry=!backgroundHeld && photoJobs.hasFailed();}
+        else if(page==Page::Gallery && !dirty) {task="jpeg-mcu";galleryTick();bytes+=512;}
+        else break;
+        uint32_t elapsed=micros()-before;if(elapsed>4000)Serial.printf("[sd-stall] task=%s us=%lu\n",task,(unsigned long)elapsed);
+        if(!strcmp(task,"jpeg-mcu") && !galleryReader.active())break;
+        if(!strcmp(task,"delete") && !deleteBatch.busy()){dirty=true;message(deleteBatch.held()?"Delete paused / R retries":"Deletion complete",deleteBatch.failed);}
     }
-    if(waiting) {
-        screen.fillRect(tile.x+3,tile.y+32,tile.w-6,9,CameraGuiPanel);
-        screen.setTextSize(1);screen.setTextColor(CameraGuiAmber,CameraGuiPanel);screen.setCursor(tile.x+4,tile.y+33);screen.printf("WAIT %03d",index+1);
-    }
+    static uint32_t cleanupUiAt=0;
+    if(originalCleanup.active() && millis()-cleanupUiAt>=250){cleanupUiAt=millis();dirty=true;}
+    if(photoJobs.needsRescan() && (page==Page::Home||page==Page::Gallery))photoJobs.beginRecovery();
+    pendingJobs=photoJobs.count();
 }
 #include "BackgroundJobs.h"
+void stopSelectedBackground(const std::vector<String>& selection) {
+    if(std::find(selection.begin(),selection.end(),backgroundBase)==selection.end())return;
+    pauseBackground();fxRecoveryFile.close();finalizeStage=0;
+}
 
 void cameraTick() {
     cameraNetworkTick();
@@ -918,20 +1023,15 @@ void cameraTick() {
                     if(!requestImage(true,false)) abortImage("Camera disconnected before FX");
                     break;
                 }
-                char recipeHead[512];
-                snprintf(recipeHead,sizeof(recipeHead),"{\"style\":\"%s\",\"zoom_index\":%d,\"exposure_step\":%d,\"aspect\":\"%s\",\"source\":\"5MP JPEG\",\"effect_scale\":%d,\"same_capture\":true,\"version\":\"2.9.0\",\"effect_width\":%u,\"effect_height\":%u,\"camera_config\":%u,\"white_balance\":%u,\"photo_quality\":%u,\"mirror\":%u,\"flip\":%u",
-                    styles[snapshotProfile],snapshotZoom,snapshotExposure,PhotoMaskNames[snapshotMask],isGameBoyStyle(snapshotProfile)?8:1,
-                    needsEffect?imageWidth:0,needsEffect?imageHeight:0,snapshotSettings.bits,snapshotSettings.wb(),snapshotSettings.photoQuality(),snapshotSettings.mirror(),snapshotSettings.flip());
-                String recipeText(recipeHead);
-                char timing[512];snprintf(timing,sizeof(timing),",\"processing_timing_available\":%s,\"original_bytes\":%lu,\"effect_bytes\":%lu,\"sd_write_ms\":%lu,\"timing_ms\":{\"decode\":%lu,\"filter\":%lu,\"jpeg\":%lu,\"transfer_sd\":%lu,\"total\":%lu}}",
-                    (!needsEffect||photoTimingAvailable)?"true":"false",(unsigned long)originalPhotoBytes,(unsigned long)(needsEffect?received:0),(unsigned long)(totalPhotoWriteUs/1000),(unsigned long)photoProgress.decodeMs,(unsigned long)photoProgress.filterMs,(unsigned long)photoProgress.encodeMs,(unsigned long)photoTransferMs,(unsigned long)(millis()-photoStarted));
-                recipeText+=timing;Serial.printf("[photo] %s\n",recipeText.c_str());
-                String recipePath=photoBase+".json.part";
-                File recipe=SD.open(recipePath,FILE_WRITE);
-                bool recipeOK=recipe && recipe.print(recipeText)==recipeText.length(); recipe.close();
-                if(!recipeOK || !SD.rename(recipePath,photoBase+".json")) {
-                    SD.remove(recipePath); abortImage("Photo metadata save failed"); break;
-                }
+                PhotoJob completed;completed.state=JobState::Done;completed.retention=needsEffect?1:2;
+                completed.sourceBytes=originalPhotoBytes;completed.sourceCRC=originalPhotoCRC;
+                completed.style=snapshotProfile;completed.zoom=snapshotZoom;completed.mask=snapshotMask;completed.config=snapshotSettings.bits;completed.exposure=snapshotExposure+3;
+                completed.fxBytes=needsEffect?received:0;completed.fxCRC=needsEffect?~imageCRC:0;
+                completed.readyMs=millis()-photoStarted;completed.decodeMs=photoProgress.decodeMs;completed.filterMs=photoProgress.filterMs;completed.encodeMs=photoProgress.encodeMs;
+                completed.downloadMs=photoTransferMs;completed.sdWriteMs=totalPhotoWriteUs/1000;
+                bool recordOK=photoJobs.store(photoBase,completed) && saveRecipe(photoBase,completed);
+                if(!recordOK){savePhoto=false;message("Photo saved / metadata retry needed",true);break;}
+                char timing[128];
                 savePhoto=false;
                 photoSound(PhotoCue::Saved);
                 startPhotoReview(finalName);
@@ -976,7 +1076,7 @@ void cameraTick() {
         if(!requestImage(true,true)) { photoSound(PhotoCue::Failed); message("Camera unavailable - shot cancelled"); }
         return;
     }
-    if(onCameraPage() && !captureSettingsOpen && cameraNetwork==CameraNetwork::Ready && !requestPending && !savePhoto && millis()-lastPreview>previewIntervalMs(videoOn||videoWarming) && !stopVideoRequested && !videoDraining) {
+    if(onCameraPage() && !photoJobs.scanning() && !captureSettingsOpen && cameraNetwork==CameraNetwork::Ready && !requestPending && !savePhoto && millis()-lastPreview>previewIntervalMs(videoOn||videoWarming) && !stopVideoRequested && !videoDraining) {
         lastPreview=millis(); requestImage(false);
     }
 }
@@ -1088,7 +1188,7 @@ void scrollTick() {
     if(delta) {
         idleDimmer.activity(millis());
         int direction=delta>0?1:-1;
-        if(galleryDeleteOpen) {}
+        if(galleryDeleteOpen || originalCleanup.state!=OriginalCleanup::Idle) {}
         else if(captureSettingsOpen) move(direction);
         else if(page==Page::Gallery && galleryGrid) {fileIndex=galleryPageIndex(fileIndex,direction,int(files.size()));dirty=true;}
         else if(page==Page::Music) { volume=std::max(0,std::min(255,volume+direction*8)); M5Cardputer.Speaker.setVolume(volume); dirty=true; }
@@ -1099,14 +1199,14 @@ void scrollTick() {
     bool pressed=button==0;
     if(pressed && !down) {
         idleDimmer.activity(millis());
-        if(galleryDeleteOpen) {}
+        if(galleryDeleteOpen || originalCleanup.state!=OriginalCleanup::Idle) {}
         else if(captureSettingsOpen) captureSettingsClick();
         else if(page==Page::Photo) {
             scrollControl.click(selfTimer.active()||photoReview||savePhoto||shotQueued); dirty=true;
         }
         else if(page==Page::Music && decoder) { paused=!paused; dirty=true; }
         else if(page==Page::Home) enterPage();
-        else if(page==Page::Gallery && !files.empty()) { galleryGrid=!galleryGrid;galleryPage=-1;dirty=true; }
+        else if(page==Page::Gallery && !files.empty()) {if(galleryMulti&&galleryGrid)galleryToggle();else {galleryGrid=!galleryGrid;galleryPage=-1;dirty=true;} }
     }
     down=pressed;
 }
@@ -1145,6 +1245,7 @@ body{margin:0;background:#141917;color:#ece9da;font:16px system-ui,sans-serif}ma
                 if(!server.client().connected()) {f.close();break;}
                 String name=f.name(); if(!name.startsWith("/")) name=String(root)+"/"+name;
                 if(!f.isDirectory() && (photos?allowedPhotoPath(name):allowedPath(name))) {
+                    if(photos && name.endsWith("_ORIG.jpg") && captureId(name)!=name && SD.exists(captureId(name)+"_FX.jpg")){f.close();continue;}
                     String path=urlEncode(name),label=htmlEscape(name);
                     if(photos) server.sendContent("<article class=\"photo\"><a href=\"/view?path="+path+"\" target=\"_blank\" rel=\"noopener\"><img loading=\"lazy\" decoding=\"async\" src=\"/view?path="+path+"\" alt=\""+label+"\"></a><div class=\"name\">"+label+"</div><a class=\"download\" href=\"/download?path="+path+"\" download>Download</a></article>");
                     else server.sendContent("<a class=\"file\" href=\"/download?path="+path+"\" download>"+label+"</a>");
@@ -1177,7 +1278,7 @@ body{margin:0;background:#141917;color:#ece9da;font:16px system-ui,sans-serif}ma
 void toggleServer() {
     if(fileServer) {
         server.stop(); WiFi.softAPdisconnect(true); WiFi.mode(WIFI_OFF); fileServer=false;
-        if(!jpegBuffer)jpegBuffer=static_cast<uint8_t*>(malloc(JpegCapacity));
+        if(!jpegBuffer)resizeJpegBuffer(BackgroundScratchBytes);
         message(jpegBuffer?"File server stopped":"Preview memory unavailable",!jpegBuffer);return;
     }
     if(!sdOK) { message("No SD card"); return; }
@@ -1192,7 +1293,7 @@ void toggleServer() {
     // Files owns the radio; its HTTP buffers need the idle preview arena's RAM.
     pauseBackground();camera.cancel();
     previewLut=nullptr;previewLutStyle=-1;previewLutPending=previewLocalFrame=false;
-    free(jpegBuffer);jpegBuffer=nullptr;
+    free(jpegBuffer);jpegBuffer=nullptr;jpegCapacity=0;
     Serial.println("[files-net] starting HTTP");
     server.begin(); fileServer=true; message("Browser: 192.168.4.1");
     Serial.printf("[files-net] started listening=%d\n",server.listening());
@@ -1205,7 +1306,8 @@ void printFileNetworkStatus() {
 void usbFileCommand(char* line) {
     if(!strcmp(line,"PCNET ?")) {printFileNetworkStatus();return;}
     if(!strcmp(line,"PCDIAG?")) {
-        Serial.printf("[diag] jpeg=%p capacity=%u heap=%u largest=%u cfg=%u\n",jpegBuffer,unsigned(JpegCapacity),ESP.getFreeHeap(),heap_caps_get_largest_free_block(MALLOC_CAP_8BIT),captureSettings.bits);
+        Serial.printf("[diag] jpeg=%p capacity=%u heap=%u largest=%u cfg=%u\n",jpegBuffer,unsigned(jpegCapacity),ESP.getFreeHeap(),heap_caps_get_largest_free_block(MALLOC_CAP_8BIT),captureSettings.bits);
+        Serial.printf("[diag-page] page=%u selected=%d pending=%u status=%s\n",unsigned(page),selected,pendingJobs,status.c_str());
         for(unsigned addr=8;addr<120;++addr) if(M5Cardputer.Ex_I2C.scanID(addr,100000)) Serial.printf("[i2c-found] %02x\n",addr);
         Serial.println("[diag] scan complete");return;
     }
@@ -1248,9 +1350,12 @@ void usbFilesTick() {
     }
 }
 void enterPage() {
-    pauseBackground();
+    if(Page(selected+1)!=Page::Gallery)pauseBackground();
+    galleryReader.cancel();
     if(fileServer) toggleServer();
-    page=Page(selected+1); dirty=true;
+    if(selected!=2 && selected!=3 && listDirectory){listDirectory.close();listedDirectory="";}
+    if(!resizeJpegBuffer(selected<2?JpegCapacity:BackgroundScratchBytes)) {message("Camera memory unavailable",true);return;}
+    page=Page(selected+1); dirty=true;playRecordingAfterScan=false;
     if(onCameraPage()) { stopAudio(); screen.fillScreen(TFT_BLACK); startCameraNetwork(); }
     if(page==Page::Gallery) { listFiles("/DCIM",".jpg"); galleryGrid=true; galleryPage=gallerySingleIndex=-1; }
     if(page==Page::Music) listFiles("/Music",".mp3");
@@ -1265,11 +1370,12 @@ void goHome() {
     if(shotQueued || (savePhoto && requestPending && !backgroundActive)) { message("Photo saving - please wait"); return; }
     if(videoOn || videoWarming) { stopVideoRequested=true; message("Finishing AVI..."); return; }
     finishRecording(); stopAudio();
-    if(backgroundActive) pauseBackground();
-    if(requestPending) abortImage("Camera preview stopped");
+    galleryReader.cancel();
+    if(requestPending && !backgroundActive) abortImage("Camera preview stopped");
     if(fileServer) toggleServer();
     if(onCameraPage()) leaveCameraNetwork();
     if(page==Page::Network) { scanPending=scanStarting=false; WiFi.setAutoReconnect(true); }
+    resizeJpegBuffer(BackgroundScratchBytes);
     page=Page::Home;homeNeedsFullDraw=true; dirty=true;
 }
 void keyTick() {
@@ -1281,12 +1387,25 @@ void keyTick() {
         if(k.enter)confirmGalleryDelete();
         return;
     }
+    if(page==Page::Gallery && originalCleanup.state!=OriginalCleanup::Idle) {
+        for(char c:k.word)if(c=='q'||c=='`'){originalCleanup.cancel();galleryPage=-1;dirty=true;return;}
+        if(k.enter){originalCleanup.confirm();dirty=true;}return;
+    }
     if(page==Page::Gallery) {
+        for(char c:k.word) {
+            if(c=='r' && deleteBatch.held()){deleteBatch.retry();message("Retrying deletion");return;}
+            if(c=='q' && deleteBatch.held()){deleteBatch.pause();message("Deletion paused / R resumes");return;}
+            if(c=='b' && galleryGrid && !deleteBatch.held()){galleryMulti=!galleryMulti;if(!galleryMulti)gallerySelected.clear();galleryPage=-1;dirty=true;return;}
+            if(c=='c' && !deleteBatch.held()){galleryReader.cancel();originalCleanup.begin();dirty=true;return;}
+            if(c=='a' && galleryMulti){gallerySelectPage();return;}
+        }
+        bool toggle=k.enter;for(char c:k.word)if(c==' ')toggle=true;
+        if(galleryMulti && galleryGrid && toggle){galleryToggle();return;}
         bool remove=k.del;for(char c:k.word)if(c=='d')remove=true;
         if(remove) {beginGalleryDelete();return;}
     }
     if((page==Page::Home || page==Page::Gallery) && !backgroundActive) for(char c:k.word) if(c=='r') {
-        camera.resetCapabilities();backgroundHeld=!photoJobs.recoverOriginalCommits(jpegBuffer,SdWriteBufferBytes) || !photoJobs.retryFailed();pendingJobs=photoJobs.count();message(backgroundHeld?"Queue retry failed":"Retrying pending FX",backgroundHeld);
+        camera.resetCapabilities();queueRetry=true;backgroundHeld=false;if(deleteBatch.held())deleteBatch.retry();message("Retrying pending work");
     }
     if(captureSettingsOpen) {
         for(char c:k.word) {
@@ -1325,7 +1444,7 @@ void keyTick() {
             if(c=='-' || c=='=') move(c=='='?1:-1);
         }
         if(page==Page::Music && (c=='-' || c=='=')) { volume=std::max(0,std::min(255,volume+(c=='='?8:-8))); M5Cardputer.Speaker.setVolume(volume); dirty=true; }
-        if(page==Page::Recorder && c=='p' && !recordOn) { listFiles("/Recordings",".wav"); if(!files.empty()) playFile(files.back()); }
+        if(page==Page::Recorder && c=='p' && !recordOn) { listedDirectory="";listFiles("/Recordings",".wav");playRecordingAfterScan=true; }
         if(page==Page::Network && c=='r' && !scanPending && !scanStarting) scheduleNetworkScan();
         if(page==Page::Settings && c=='s') {
             photoSounds=!photoSounds; prefs.putBool("photosound",photoSounds); activeCue={};
@@ -1348,6 +1467,7 @@ void keyTick() {
         } else queuePhoto();
         break;
     case Page::Gallery:
+        if(galleryMulti && galleryGrid){galleryToggle();break;}
         if(!files.empty()) { galleryGrid=!galleryGrid;galleryPage=-1;dirty=true; } break;
     case Page::Video: if(videoOn || videoWarming) stopVideoRequested=true; else startVideo(); break;
     case Page::Music:
@@ -1393,10 +1513,11 @@ void draw() {
         if(t.tm_year>=120) strftime(clock,sizeof(clock),"%H:%M",&t);
         drawMenuGui(screen,selected,WiFi.status()==WL_CONNECTED,sdOK,M5Cardputer.Power.getBatteryLevel(),clock,storageLabel,!homeNeedsFullDraw);
         homeNeedsFullDraw=false;
-        if(pendingJobs) footer(String("FX ")+pendingJobs+(backgroundActive?" processing ":backgroundHeld?(" "+status.substring(0,20)+" / R"):String(" queued "))+(backgroundActive?(photoProgress.percent<=100?String(photoProgress.percent)+"%":String("...")):""));
+        if(cameraUiError)footer(status);
+        else if(pendingJobs) footer(String("FX ")+pendingJobs+(backgroundActive?" processing ":backgroundHeld?(" "+status.substring(0,20)+" / R"):String(" queued "))+(backgroundActive?(photoProgress.percent<=100?String(photoProgress.percent)+"%":String("...")):""));
         return;
     }
-    if(page==Page::Gallery) { drawGallery();if(pendingJobs && !galleryDeleteOpen) footer(String("FX ")+pendingJobs+(backgroundActive?" processing ":" pending / R retry")+(backgroundActive?(photoProgress.percent<=100?String(photoProgress.percent)+"%":String("...")):""));return; }
+    if(page==Page::Gallery) { drawGallery();if(pendingJobs && !galleryDeleteOpen && !galleryMulti && !deleteBatch.held() && originalCleanup.state==OriginalCleanup::Idle) footer(String("FX ")+pendingJobs+(backgroundActive?" processing ":" pending / R retry")+(backgroundActive?(photoProgress.percent<=100?String(photoProgress.percent)+"%":String("...")):""));return; }
     if(page==Page::Music) {
         drawList("MP3 / WAV - /Music",files,fileIndex); footer(String(paused?"Paused ":decoder?"Playing ":"Enter play ")+"Vol "+String(volume)+"  ` home"); return;
     }
@@ -1433,7 +1554,7 @@ void setup() {
         lcd.println("UI RAM allocation failed");Serial.println("UI RAM allocation failed");return;
     }
     screen.setFont(&fonts::Font0);screen.setTextSize(1);screen.fillScreen(TFT_BLACK);
-    screen.setCursor(4,4);screen.println("Pocket Camera V2.9.1 starting...");screen.pushSprite(0,0);
+    screen.setCursor(4,4);screen.println("Pocket Camera V2.10.0-rc1");screen.pushSprite(0,0);
     bootToken=esp_random();
     prefs.begin("pocket",false);
     captureSettings.load(prefs.getUShort("camcfg",72));
@@ -1442,7 +1563,7 @@ void setup() {
         if(prefs.putUShort("camcfg",captureSettings.bits)) prefs.putBool("quality290",true);
     }
     savedCaptureSettings=captureSettings.bits;
-    Serial.println("Pocket Camera ADV V2.9.1 / Q modes");
+    Serial.println("Pocket Camera ADV V2.10.0-rc1 / queue-gallery");
     const esp_partition_t* running=esp_ota_get_running_partition();
     if(running) Serial.printf("[boot] app=%s offset=0x%lx bytes=%lu\n",running->label,(unsigned long)running->address,(unsigned long)running->size);
     photoSounds=prefs.getBool("photosound",true); soundVolume=prefs.getUChar("soundvol",80);
@@ -1450,9 +1571,9 @@ void setup() {
     if(sdOK) for(auto dir:{"/DCIM","/Music","/Recordings","/Video"}) SD.mkdir(dir);
     // ADV's keyboard/audio use internal I2C port 1. Keep Scroll on port 0.
     M5Cardputer.Ex_I2C.begin(I2C_NUM_0,2,1);
-    jpegBuffer=static_cast<uint8_t*>(malloc(JpegCapacity));
+    resizeJpegBuffer(BackgroundScratchBytes);
     cameraTransportOK=camera.begin();
-    if(sdOK) {backgroundHeld=!photoJobs.recoverOriginalCommits(jpegBuffer,SdWriteBufferBytes);pendingJobs=photoJobs.count();}queueWaitAt=millis();
+    if(sdOK) {deleteBatch.recover();photoJobs.beginRecovery();}queueWaitAt=millis();
     M5Cardputer.Speaker.setVolume(volume);
     setupServer();
     String ssid=prefs.getString("ssid",""); if(ssid.length()) { WiFi.mode(WIFI_STA); WiFi.begin(ssid.c_str(),prefs.getString("pass","").c_str()); }
@@ -1461,6 +1582,7 @@ void setup() {
 }
 void loop() {
     if(!screenReady) {delay(20);return;}
+    uint32_t loopAt=micros();
     M5Cardputer.update(); keyTick(); scrollTick(); audioTick(); videoAudioTick(); photoInteractionTick(); backgroundTick(); cameraTick(); photoSoundTick();
     networkScanTick();usbFilesTick();
     static bool connected=false;
@@ -1482,7 +1604,11 @@ void loop() {
             uiDirty=true;
         }
     }
-    if(galleryThumbNext<galleryThumbEnd && page==Page::Gallery) {footerOnlyFlush=photoOnlyFlush=false;galleryTick();}
+    maintenanceTick();
     runtimeTick();flushUi();
+    uint32_t loopUs=micros()-loopAt;
+    static uint32_t bins[6]{},samples=0;unsigned bin=loopUs<10000?0:loopUs<25000?1:loopUs<50000?2:loopUs<100000?3:loopUs<250000?4:5;++bins[bin];
+    if(loopUs>=100000)Serial.printf("[ui-stall] page=%u us=%lu background=%u\n",unsigned(page),(unsigned long)loopUs,backgroundActive);
+    if(++samples==1000){Serial.printf("[ui-loop-hist] <10/<25/<50/<100/<250/>=250ms %lu %lu %lu %lu %lu %lu\n",(unsigned long)bins[0],(unsigned long)bins[1],(unsigned long)bins[2],(unsigned long)bins[3],(unsigned long)bins[4],(unsigned long)bins[5]);memset(bins,0,sizeof(bins));samples=0;}
     delay(1);
 }

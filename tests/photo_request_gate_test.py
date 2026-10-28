@@ -27,6 +27,7 @@ struct Camera {
  bool capabilityPending(){return pending;}
  bool queryCapabilities(){++queries;if(canQuery)pending=true;return canQuery;}
 }camera;
+struct {bool running=false;bool scanning(){return running;}}photoJobs;
 int snapshotProfile=0,snapshotZoom=0,snapshotMask=0,requests=0;
 int aborts=0;
 uint32_t lastPacket=0,lastPreview=0;
@@ -41,7 +42,7 @@ void schedule() {
 int main() {
  schedule();assert(requests==0); // Saved photo remains visible for review.
  photoReview=false;captureSettingsOpen=true;schedule();assert(requests==0);
- captureSettingsOpen=false;schedule();assert(requests==1);
+ captureSettingsOpen=false;photoJobs.running=true;schedule();assert(requests==0);photoJobs.running=false;schedule();assert(requests==1);
  requests=0;requestPending=false;shotQueued=true;snapshotMask=2;schedule();assert(requests==1&&!shotQueued&&needsEffect);
  snapshotMask=0;needsEffect=false;
  requests=0;requestPending=false;lastPreview=0;clockMs=100;videoOn=false;schedule();assert(requests==1);

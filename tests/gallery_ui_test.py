@@ -13,43 +13,68 @@ fixture=fixture.replace('File open(const String& p,int mode=FILE_READ){', 'File 
 fixture=fixture.replace('bool remove(const String& p){bool existed=', 'bool remove(const String& p){if(p==failRemove)return false;bool existed=')
 (c/'SD.h').write_text(fixture,encoding='utf8')
 listing=s[s.index('void listFiles('):s.index('SpeakerOutput audioOut;')]
-gallery=s[s.index('void beginGalleryDelete()'):s.index('#include "BackgroundJobs.h"')]
+gallery=s[s.index('bool galleryChecked('):s.index('void maintenanceTick()')]
+maintenance=s[s.index('void maintenanceTick()'):s.index('#include "BackgroundJobs.h"')]
 source=r'''
-#include "GalleryActions.h"
+#include "DeleteBatch.h"
+#include "OriginalCleanup.h"
+#include "photo_ui.h"
+#include "photo_crop.h"
 #include <cassert>
 #include <cstdio>
+#include <type_traits>
 using namespace pocket;
-PhotoJobs photoJobs;std::vector<String> files;int fileIndex=0;
-bool sdOK=true,galleryListDirty=true,galleryDeleteOpen=false,galleryDeleteFailed=false,gallerySinglePending=false,galleryGrid=true;
-bool dirty=false,uiDirty=false;unsigned pendingJobs=0;bool backgroundHeld=false;
-String listedDirectory,galleryDeletePath;int gallerySingleIndex=-1,galleryPage=-1,galleryThumbNext=0,galleryThumbEnd=0;uint32_t galleryThumbAt=0;
-uint32_t now=0;uint32_t millis(){return now;}int pauses=0;void pauseBackground(){++pauses;}
-void message(const String&,bool=false){}void footer(const String&){}
-struct Rect{int x,y,w,h;};Rect galleryTile(int i){return {2+i%4*60,21+i/4*49,56,43};}
+template<class T,typename std::enable_if<std::is_integral<T>::value,int>::type =0>String operator+(const String& s,T n){return std::string(s)+std::to_string(n);}
+PhotoJobs photoJobs;DeleteBatch deleteBatch;OriginalCleanup originalCleanup;
+std::vector<String> files,gallerySelected;int fileIndex=0;bool galleryManaged[200]{};
+String galleryId(int i){return galleryManaged[i]?photoStem(files[i]):files[i];}
+bool sdOK=true,galleryListDirty=true,galleryDeleteOpen=false,galleryDeleteFailed=false,gallerySinglePending=false,galleryGrid=true,galleryMulti=false;
+bool dirty=false,uiDirty=false,footerOnlyFlush=false,photoOnlyFlush=false,playRecordingAfterScan=false,recordOn=false;
+String listedDirectory,galleryDeletePath,listExtension;File listDirectory;
+int gallerySingleIndex=-1,galleryPage=-1,galleryThumbNext=0,galleryThumbEnd=0;uint32_t galleryThumbAt=0;
+uint32_t now=0;uint32_t millis(){return now;}
+void message(const String&,bool=false){}void footer(const String&){}void playFile(const String&){}
 namespace fonts{constexpr int Font0=0;}
-constexpr int TFT_BLACK=0,CameraGuiBackground=1,CameraGuiText=2,CameraGuiPanel=3,CameraGuiGreen=4,CameraGuiMuted=5,CameraGuiAmber=6;
+constexpr int TFT_BLACK=0;
 struct Canvas{void fillScreen(int){}void fillRect(int,int,int,int,int){}void setFont(const int*){}void setTextSize(int){}void setTextColor(int,int){}void setCursor(int,int){}void print(const String&){}template<class... A>void printf(const char*,A... a){}void drawRect(int,int,int,int,int){}}screen;
-int decodes=0;bool drawPhotoFile(const String&,Rect,bool* waiting=nullptr){++decodes;if(waiting)*waiting=false;return true;}
-enum class Page{Gallery,Home};Page page=Page::Gallery;
+int decodes=0;
+struct Reader{bool running=false;void cancel(){running=false;}bool active(){return running;}bool step(){running=false;return true;}bool begin(const String&,PhotoRect,Crop,bool,uint32_t,uint8_t*){++decodes;running=true;return true;}}galleryReader;
+uint8_t jpegBuffer[96*1024];constexpr size_t SdWriteBufferBytes=8192;
+enum class Page{Gallery,Home,Recorder,Music,Photo};Page page=Page::Gallery;
+void stopSelectedBackground(const std::vector<String>&){}
+void galleryReplace(const String&,const String&);
 '''+listing+gallery+r'''
+bool photoReview=false,requestPending=false,savePhoto=false,queueRetry=false,backgroundActive=false,backgroundHeld=false;
+unsigned pendingJobs=0;constexpr size_t MaintenanceScratchOffset=32768;
+uint32_t microNow=0;uint32_t micros(){return microNow+=500;}
+struct {template<class... A>void printf(const char*,A...){}}Serial;
+'''+maintenance+r'''
+void scan(){unsigned n=0;while(listDirectory){listStep();assert(++n<1000);}}
 int main(){
- disk["/DCIM/IMG_1_ORIG.jpg"]=std::make_shared<Node>();listFiles("/DCIM",".jpg");int opens=sdOpens;
- listFiles("/DCIM",".jpg");assert(sdOpens==opens);galleryListDirty=true;listFiles("/DCIM",".jpg");assert(sdOpens>opens);
- beginGalleryDelete();assert(galleryDeleteOpen&&pauses==1&&SD.exists("/DCIM/IMG_1_ORIG.jpg"));
- cancelGalleryDelete();assert(!galleryDeleteOpen&&SD.exists("/DCIM/IMG_1_ORIG.jpg"));
- beginGalleryDelete();confirmGalleryDelete();assert(!galleryDeleteOpen&&disk.empty()&&files.empty());
- disk["/DCIM/failure.jpg"]=std::make_shared<Node>();galleryListDirty=true;listFiles("/DCIM",".jpg");
- failRemove="/DCIM/failure.jpg";beginGalleryDelete();confirmGalleryDelete();assert(galleryDeleteOpen&&galleryDeleteFailed&&backgroundHeld);
- failRemove="";confirmGalleryDelete();assert(!galleryDeleteOpen&&disk.empty());
- files={"/DCIM/one_ORIG.jpg","/DCIM/two_ORIG.jpg"};fileIndex=0;galleryGrid=false;
- drawGallery();drawGallery();assert(decodes==1);fileIndex=1;drawGallery();assert(decodes==2);
- galleryGrid=true;drawGallery();assert(decodes==2);galleryTick();assert(decodes==2);
- now=200;galleryTick();assert(decodes==3);galleryDeleteOpen=true;galleryTick();assert(decodes==3);
- puts("PASS: no delete before confirmation, cancel preserves files, cached lists/single views, deferred thumbnail and prompt guards");
+ disk["/DCIM/a.jpg"]=std::make_shared<Node>();disk["/DCIM/b.jpg"]=std::make_shared<Node>();
+ listFiles("/DCIM",".jpg");page=Page::Home;maintenanceTick();assert(files.empty()&&listDirectory);
+ page=Page::Gallery;maintenanceTick();assert(!files.empty());disk.clear();files.clear();listedDirectory="";listDirectory.close();page=Page::Gallery;
+
+ for(int i=0;i<19;++i){char path[64];snprintf(path,sizeof(path),"/DCIM/import_%02d.jpg",i);disk[path]=std::make_shared<Node>();}
+ listFiles("/DCIM",".jpg");assert(files.empty());listStep();assert(files.size()==1);scan();assert(files.size()==19);
+ int opens=sdOpens;fileIndex=10;listFiles("/DCIM",".jpg");assert(sdOpens==opens&&fileIndex==10);
+ galleryMulti=true;galleryToggle();fileIndex=0;gallerySelectPage();assert(gallerySelected.size()==9);
+ gallerySelectPage();assert(gallerySelected.size()==1);fileIndex=18;galleryToggle();assert(gallerySelected.size()==2);
+ beginGalleryDelete();assert(galleryDeleteOpen&&!deleteBatch.held());cancelGalleryDelete();assert(disk.size()==19);
+ beginGalleryDelete();confirmGalleryDelete();assert(deleteBatch.held()&&SD.exists("/DCIM/import_10.jpg")&&SD.exists("/DCIM/import_18.jpg"));
+ while(deleteBatch.busy())deleteBatch.step(photoJobs);assert(deleteBatch.completed==2&&disk.size()==17);
+ // ORIG->FX completion preserves selection and position, including a racing directory scan.
+ files.clear();gallerySelected.clear();listedDirectory="/DCIM";fileIndex=0;
+ PhotoJob j;j.sourceBytes=100;String base="/DCIM/IMG_000100";assert(photoJobs.store(base,j));
+ disk[base+"_ORIG.jpg"]=std::make_shared<Node>();files.push_back(base+"_ORIG.jpg");galleryManaged[0]=true;galleryToggle();
+ galleryReplace(base,base+"_FX.jpg");assert(fileIndex==0&&files.size()==1&&galleryChecked(files[0]));
+ galleryGrid=false;gallerySingleIndex=-1;drawGallery();drawGallery();assert(decodes==1);
+ galleryTick();assert(!galleryReader.active());
+ galleryGrid=true;galleryPage=-1;drawGallery();now=200;galleryTick();assert(decodes==2);
+ footerOnlyFlush=true;photoOnlyFlush=true;now=400;galleryTick();assert(!footerOnlyFlush&&!photoOnlyFlush);
+ puts("PASS: segmented scan, cursor cache, page/cross-page selection, confirm/cancel, stable FX identity, resumable draw and flush flags");
 }
 '''
-# Arduino String numeric construction is only needed by gallery footer text.
-source=source.replace('String(files.size())','std::to_string(files.size())')
 cpp=c/'test.cpp';cpp.write_text(source,encoding='utf8');exe=c/'test.exe';env=os.environ.copy();env['ZIG_GLOBAL_CACHE_DIR']=str(r/'.cache/zig-host')
-subprocess.run([str(r/'.tools/ziglang/zig.exe'),'c++','-std=c++17','-I'+str(c),'-I'+str(r/'shared'),'-I'+str(r/'firmware/adv'),str(cpp),'-o',str(exe)],env=env,check=True)
+subprocess.run([str(r/'.tools/ziglang/zig.exe'),'c++','-w','-std=c++17','-I'+str(c),'-I'+str(r/'shared'),'-I'+str(r/'firmware/adv'),str(cpp),'-o',str(exe)],env=env,check=True)
 subprocess.run([str(exe)],check=True)

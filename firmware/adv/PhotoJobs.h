@@ -7,11 +7,27 @@ class PhotoJobs {
     static bool readOne(const String& path,pocket::PhotoJob& job) {
         if(!SD.exists(path))return false;
         File f=SD.open(path,FILE_READ);uint8_t bytes[pocket::PhotoJobBytes];
-        bool ok=f && f.size()==sizeof(bytes) && f.read(bytes,sizeof(bytes))==sizeof(bytes);
-        f.close();return ok && pocket::decodePhotoJob(bytes,sizeof(bytes),job);
+        size_t size=f?f.size():0;
+        bool ok=f && (size==sizeof(bytes) || size==112) && f.read(bytes,size)==int(size);
+        f.close();return ok && pocket::decodePhotoJob(bytes,size,job);
+    }
+    String paths[32];
+    uint8_t states[32]{};
+    unsigned used=0;
+    File scan,repair;
+    String repairing;
+    uint32_t repairCRC=0xffffffffu,repairBytes=0;
+    pocket::PhotoJob repairJob;
+    bool recovering=false,overflow=false;
+    void remember(const String& base,const pocket::PhotoJob& job) {
+        bool needed=job.state!=pocket::JobState::Done || job.retention==1;
+        unsigned i=0;while(i<used && paths[i]!=base)++i;
+        if(!needed) {forget(base);return;}
+        if(i==used) {if(used==32){overflow=true;return;}paths[used++]=base;}
+        states[i]=uint8_t(job.state);
     }
 public:
-    bool load(const String& base,pocket::PhotoJob& job) {
+    static bool load(const String& base,pocket::PhotoJob& job) {
         bool found=false;
         for(const char* suffix:{".fxjob",".fxjob.part",".fxjob.bak"}) {
             pocket::PhotoJob candidate;
@@ -41,58 +57,69 @@ public:
             if(!SD.rename(target,backup)) return false;
         }
         if(!SD.rename(temp,target)) return false;
-        SD.remove(backup);job=next;return true;
+        SD.remove(backup);job=next;remember(base,job);return true;
     }
-    // Visit durable records directly: legacy originals need no job-file probes.
-    template<class Visit> void each(Visit visit) {
-        File dir=SD.open("/DCIM");
-        for(File f=dir.openNextFile();f;f=dir.openNextFile()) {
-            String path=f.name();if(!path.startsWith("/")) path="/DCIM/"+path;
-            bool directory=f.isDirectory();f.close();if(directory)continue;
-            bool primary=path.endsWith(".fxjob"),part=path.endsWith(".fxjob.part"),backup=path.endsWith(".fxjob.bak");
-            if(!primary && !part && !backup)continue;
-            String base=path.substring(0,path.length()-(primary?6:part?11:10));
-            // One visit per base; load still selects the newest valid recovery copy.
-            if(!primary && SD.exists(base+".fxjob"))continue;
-            if(backup && SD.exists(base+".fxjob.part"))continue;
-            if(!SD.exists(base+"_ORIG.jpg"))continue;
-            pocket::PhotoJob job;
-            if(load(base,job) && !visit(base,job)) break;
+    void forget(const String& base) {
+        for(unsigned i=0;i<used;++i)if(paths[i]==base) {
+            for(unsigned k=i+1;k<used;++k){paths[k-1]=paths[k];states[k-1]=states[k];}
+            paths[--used]="";break;
         }
-        dir.close();
     }
-    unsigned count() {
-        unsigned n=0;each([&](const String&,const pocket::PhotoJob& j){if(j.state!=pocket::JobState::Done) ++n;return true;});return n;
+    unsigned count() const {unsigned n=0;for(unsigned i=0;i<used;++i)n+=states[i]!=uint8_t(pocket::JobState::Done);return n;}
+    unsigned slots() const {return used;}
+    bool ready() const {return !recovering;}
+    bool needsRescan() const {return overflow && !used && !recovering;}
+    bool scanning() const {return recovering;}
+    bool full() const {return used==32 || overflow;}
+    bool next(String& base,pocket::PhotoJob& job,bool cleanup=false) {
+        unsigned best=used;
+        for(unsigned i=0;i<used;++i)if(states[i]==uint8_t(cleanup?pocket::JobState::Done:pocket::JobState::Pending) &&
+            (best==used || paths[i].compareTo(paths[best])<0))best=i;
+        if(best==used)return false;
+        base=paths[best];return load(base,job);
     }
-    bool next(String& base,pocket::PhotoJob& job) {
-        bool found=false;
-        each([&](const String& path,const pocket::PhotoJob& j){
-            if(j.state==pocket::JobState::Pending && (!found || path.compareTo(base)<0)) {base=path;job=j;found=true;}return true;
-        });return found;
-    }
+    bool hasFailed() const {for(unsigned i=0;i<used;++i)if(states[i]==uint8_t(pocket::JobState::Failed))return true;return false;}
     bool retryFailed() {
-        bool ok=true;each([&](const String& base,pocket::PhotoJob j){
-            if(j.state==pocket::JobState::Failed) {j.state=pocket::JobState::Pending;ok=store(base,j)&&ok;}return true;
-        });return ok;
-    }
-    bool recoverOriginalCommits(uint8_t* scratch,size_t capacity) {
-        if(!scratch || !capacity)return false;
-        bool ok=true;File dir=SD.open("/DCIM");
-        for(File f=dir.openNextFile();f;f=dir.openNextFile()) {
-            String path=f.name();if(!path.startsWith("/"))path="/DCIM/"+path;
-            if(f.isDirectory() || !path.endsWith("_ORIG.jpg.part")) {f.close();continue;}
-            String base=path.substring(0,path.length()-14);pocket::PhotoJob job;
-            if(!load(base,job) || job.sourceBytes!=f.size()) {f.close();continue;}
-            uint32_t crc=0xffffffffu;size_t read=0;
-            while(read<job.sourceBytes) {
-                size_t n=std::min(capacity,size_t(job.sourceBytes)-read);
-                if(f.read(scratch,n)!=int(n))break;
-                crc=pocket::crcUpdate(crc,scratch,n);read+=n;
-            }
-            f.close();String finalName=base+"_ORIG.jpg";
-            if(read==job.sourceBytes && ~crc==job.sourceCRC && !SD.exists(finalName))
-                ok=SD.rename(path,finalName)&&ok;
+        // At most one record per tick; no directory scan or unbounded writes.
+        for(unsigned i=0;i<used;++i)if(states[i]==uint8_t(pocket::JobState::Failed)) {
+            pocket::PhotoJob j;if(!load(paths[i],j))return false;
+            j.state=pocket::JobState::Pending;return store(paths[i],j);
         }
-        dir.close();return ok;
+        return true;
+    }
+    void beginRecovery() {
+        scan.close();repair.close();for(auto& p:paths)p="";used=0;overflow=false;
+        scan=SD.open("/DCIM");recovering=bool(scan);
+    }
+    // One directory entry or <=8 KiB of CRC per call. Caller owns the time budget.
+    void recoveryStep(uint8_t* scratch,size_t capacity) {
+        if(!recovering || !scratch || !capacity)return;
+        if(repair) {
+            size_t n=std::min(capacity,size_t(repairJob.sourceBytes-repairBytes));
+            int got=repair.read(scratch,n);
+            if(got!=int(n)){repair.close();remember(repairing,repairJob);return;}
+            repairCRC=pocket::crcUpdate(repairCRC,scratch,n);repairBytes+=n;
+            if(repairBytes==repairJob.sourceBytes) {
+                repair.close();
+                if(~repairCRC==repairJob.sourceCRC && !SD.exists(repairing+"_ORIG.jpg"))SD.rename(repairing+"_ORIG.jpg.part",repairing+"_ORIG.jpg");
+                remember(repairing,repairJob);
+            }
+            return;
+        }
+        File f=scan.openNextFile();if(!f){scan.close();recovering=false;return;}
+        String path=f.name();if(!path.startsWith("/"))path="/DCIM/"+path;
+        bool directory=f.isDirectory();f.close();if(directory)return;
+        bool primary=path.endsWith(".fxjob"),part=path.endsWith(".fxjob.part"),backup=path.endsWith(".fxjob.bak");
+        if(!primary && !part && !backup)return;
+        String base=path.substring(0,path.length()-(primary?6:part?11:10));
+        if(!primary && SD.exists(base+".fxjob"))return;
+        if(backup && SD.exists(base+".fxjob.part"))return;
+        pocket::PhotoJob j;if(!load(base,j))return;
+        if(j.state!=pocket::JobState::Done && !SD.exists(base+"_ORIG.jpg") && SD.exists(base+"_ORIG.jpg.part")) {
+            repair=SD.open(base+"_ORIG.jpg.part");
+            if(repair && repair.size()==j.sourceBytes){repairing=base;repairJob=j;repairCRC=0xffffffffu;repairBytes=0;return;}
+            repair.close();
+        }
+        remember(base,j);
     }
 };

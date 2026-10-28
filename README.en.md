@@ -1,5 +1,7 @@
-# PocketCamera V2.9.1
+# PocketCamera V2.10.0-rc1
 
+
+**V2.10 candidate:** resumable gallery decoding, thumbnail caching, persistent cross-page batch deletion and final-only photo retention. Home/gallery navigation no longer cancels FX jobs. Host verification and device acceptance are tracked separately; see the [new usage and validation notes](docs/queue-gallery-v2.10.en.md).
 [简体中文](README.md) | **English**
 
 Wi-Fi camera and multimedia firmware for **M5Stack Cardputer ADV + Unit CamS3-5MP (U174-B / PY260)**. Photos, music, and video are stored on the ADV's FAT32 microSD card; the camera needs no card. Optional Unit Scroll support includes PaHub channel 3.

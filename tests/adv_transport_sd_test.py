@@ -10,7 +10,7 @@ for platform in ('Arduino.h', 'WiFi.h', 'HTTPClient.h'):
 h = h.replace('class WifiCamera {', 'class WifiCamera {\npublic:')
 s = (r/'firmware/adv/BackgroundJobs.h').read_text()
 buffers = s[s.index('bool flushPhotoBytes()'):s.index('bool photoPending(')]
-producer = s[s.index('    if(backgroundActive) {', s.index('void backgroundTick()')):s.index('    if(!pendingJobs', s.index('void backgroundTick()'))]
+producer = s[s.index('    if(backgroundActive) {', s.index('void backgroundTick()')):s.index('    if(deleteBatch.held()', s.index('void backgroundTick()'))]
 fixture = (r/'tests/adv_transport_fixture.h').read_text() + h + r'''
 using namespace pocket;
 WifiCamera camera;

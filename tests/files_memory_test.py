@@ -9,14 +9,16 @@ source=r'''#include <cassert>
 #include <cstdint>
 #include <string>
 using String=std::string;
-constexpr size_t JpegCapacity=96*1024;
+constexpr size_t JpegCapacity=96*1024,BackgroundScratchBytes=40960;
+size_t jpegCapacity=JpegCapacity;
 uint8_t* jpegBuffer=(uint8_t*)malloc(JpegCapacity);uint8_t* previewLut=jpegBuffer+80000;
 int previewLutStyle=18;bool previewLutPending=true,previewLocalFrame=true;
 bool fileServer=false,sdOK=true,apWorks=true,allocationFails=false,paused=false,cancelled=false;
 int frees=0,allocations=0;String serverPass,lastMessage;
 struct {String value;unsigned writes=0;bool fail=false;String getString(const char*,const char*){return value;}size_t putString(const char*,const String& s){++writes;if(fail)return 0;value=s;return s.length();}}prefs;
-void* allocate(size_t n){assert(n==JpegCapacity);++allocations;return allocationFails?nullptr:std::malloc(n);}
+void* allocate(size_t n){assert(n==BackgroundScratchBytes);++allocations;return allocationFails?nullptr:std::malloc(n);}
 void release(void* p){assert(paused&&cancelled&&p==jpegBuffer);++frees;std::free(p);}
+bool resizeJpegBuffer(size_t n){jpegBuffer=static_cast<uint8_t*>(allocate(n));if(jpegBuffer)jpegCapacity=n;return jpegBuffer!=nullptr;}
 #define malloc allocate
 #define free release
 constexpr int WIFI_OFF=0,WIFI_AP=2;
@@ -38,7 +40,7 @@ int main(){
  apWorks=true;toggleServer();allocationFails=true;toggleServer();assert(!fileServer&&!jpegBuffer&&lastMessage=="Preview memory unavailable");
  allocationFails=false;toggleServer();toggleServer();assert(jpegBuffer);
  prefs.value="";prefs.fail=true;saved=jpegBuffer;toggleServer();assert(!fileServer&&jpegBuffer==saved&&lastMessage=="Cannot save Wi-Fi password");
- puts("PASS: hotspot reclaims 96KiB, cancels camera before free, clears LUT alias, restores on close; AP/allocation failures and 10 cycles");
+ puts("PASS: hotspot reclaims 96KiB, cancels camera before free, clears LUT alias, restores 40KiB scratch on close; AP/allocation failures and 10 cycles");
 }
 '''
 p=r/'.cache/files_memory_test.cpp';p.write_text(source,encoding='utf8');env=os.environ.copy();env['ZIG_GLOBAL_CACHE_DIR']=str(r/'.cache/zig-host')

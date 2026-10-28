@@ -25,7 +25,7 @@ CaptureSettings retainedSettings;
 camera_fb_t* retainedPhoto=nullptr;
 uint32_t photoHeldAt=0;
 bool responseStream=false;
-uint32_t progressId=0,progressAt=0;
+uint32_t progressId=0,progressAt=0,networkWaitUs=0;
 PhotoProgress photoProgress;
 uint32_t previewCaptureUs=0,previewSendUs=0,previewLogAt=0;
 bool sendPacket(WiFiClient& client,Type type,uint32_t id,const uint8_t* p,size_t n);
@@ -45,9 +45,9 @@ bool writeAll(WiFiClient& client,const uint8_t* data,size_t size) {
         if(n>0) { data+=n; size-=n; progressed=millis(); continue; }
         if(n<0 && errno!=EAGAIN && errno!=EWOULDBLOCK && errno!=EINTR) break;
         if(millis()-progressed>1500) break;
-        delay(1);
+        uint32_t waitAt=micros();delay(1);networkWaitUs+=micros()-waitAt;
     }
-    if(size) client.stop();
+    if(size) {Serial.printf("[camera-send] unsent=%u idle=%lu connected=%d errno=%d\n",unsigned(size),(unsigned long)(millis()-progressed),int(client.connected()),errno);client.stop();}
     return !size;
 }
 bool sendPacket(WiFiClient& client,Type type,uint32_t id,const uint8_t* p,size_t n) {
@@ -373,7 +373,7 @@ void lutRequest() {
     transfer(id,reinterpret_cast<const uint8_t*>(FilmLuts[style-17]),sizeof(FilmLuts[0]),17,17*17);
 }
 
-// Deferred processing holds the sole camera framebuffer until its uploaded JPEG is consumed.
+// Deferred output streams directly to the ADV without a complete JPEG output buffer.
 class StreamImage {
     WiFiClient client;
     uint32_t id,offset=0,crc=0xffffffffu;
@@ -424,12 +424,18 @@ bool streamFullEffect(const FxJobRequest& job,const uint8_t* original,uint16_t w
         PhotoJpegStream output(strip,nullptr,CameraMaxTransferJpeg,photoKeepGoing,[]()->uint32_t{return micros();},StreamImage::sink,&wire);
         if(output.begin(width,height,crop,job.style,jpegQuality(job.settings.photoQuality()))) {
             if(job.style>=17 && job.style<StyleCount)
+                #ifdef POCKET_COMPACT_LUT_BENCH
+                lut=static_cast<uint8_t*>(heap_caps_malloc(17*17*17*3,MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT));
+            bool prepared=job.style>=17?output.prepareCompactLut(lut):output.prepareLut(nullptr);
+#else
                 lut=static_cast<uint8_t*>(heap_caps_malloc(ExpandedFilmLutBytes,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT));
             bool prepared=output.prepareLut(lut);
+#endif
             PhotoDecode context{original,job.size,output,width,height,photoPipelineProgress};
             ok=prepared && esp_jpg_decode(job.size,JPG_SCALE_NONE,photoRead,photoWrite,&context)==ESP_OK && context.valid;
             uint32_t decodeUs=context.decodeMicros();
             if(ok) ok=output.finish();
+            Serial.printf("[fx-cpu] decode_us=%lu filter_us=%lu encode_cpu_us=%lu writer_us=%lu (writer overlaps encode/response)\n",(unsigned long)decodeUs,(unsigned long)output.filterMicros(),(unsigned long)output.encodeCpuMicros(),(unsigned long)output.writerMicros());
             photoPipelineProgress(ok?100:photoProgress.percent,decodeUs,output.filterMicros(),output.encodeMicros());
         }
     }
@@ -510,32 +516,34 @@ bool streamGameBoy(const FxJobRequest& job,const uint8_t* original,uint16_t widt
 void processFxJob(const FxJobRequest& job,uint8_t* original,uint16_t width,uint16_t height) {
     auto client=server.client();client.setNoDelay(true);
     const char header[]="HTTP/1.0 200 OK\r\nContent-Type: application/octet-stream\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n";
-    if(!writeAll(client,reinterpret_cast<const uint8_t*>(header),sizeof(header)-1)) return;
-    responseStream=true;photoProgress={};progressId=job.id;publishProgress(true);
+    if(!writeAll(client,reinterpret_cast<const uint8_t*>(header),sizeof(header)-1)) {Serial.printf("[fx-response] id=%lu header failed\n",(unsigned long)job.id);return;}
+    responseStream=true;photoProgress={};networkWaitUs=0;progressId=job.id;publishProgress(true);
     StreamImage wire(job.id);
     uint32_t at=millis();
     bool ok=isGameBoyStyle(job.style)?streamGameBoy(job,original,width,height,wire):streamFullEffect(job,original,width,height,wire);
     if(!ok && client.connected()) error(job.id,"Deferred FX failed: decode, memory, transfer or JPEG limit");
-    Serial.printf("[fx-job] id=%lu input=%lu output=%u decode=%lu filter=%lu encode=%lu total=%lu success=%d\n",
+    Serial.printf("[fx-job] id=%lu input=%lu output=%u decode=%lu filter=%lu encode_including_writer=%lu send_wait=%lu total=%lu success=%d\n",
         (unsigned long)job.id,(unsigned long)job.size,unsigned(wire.size()),(unsigned long)photoProgress.decodeMs,
-        (unsigned long)photoProgress.filterMs,(unsigned long)photoProgress.encodeMs,(unsigned long)(millis()-at),ok);
+        (unsigned long)photoProgress.filterMs,(unsigned long)photoProgress.encodeMs,(unsigned long)(networkWaitUs/1000),(unsigned long)(millis()-at),ok);
     client.stop();responseStream=false;
 }
 
 class FxUploadHandler : public RequestHandler {
     FxJobRequest job;
     uint8_t* original=nullptr;
+    uint8_t* ownedOriginal=nullptr;
     camera_fb_t* uploadFrame=nullptr;
     uint16_t width=0,height=0;
     bool ready=false,rejected=false;
     void reset() {
-        original=nullptr;ready=false;
+        free(ownedOriginal);ownedOriginal=nullptr;original=nullptr;ready=false;
         if(uploadFrame) {
             esp_camera_fb_return(uploadFrame);uploadFrame=nullptr;
             cameraMemoryLog("fx-frame-return");
         }
     }
     void reject(WebServer& target,int code,const char* message) {
+        Serial.printf("[fx-reject] code=%d reason=%s\n",code,message);
         reset();rejected=true;target.send(code,"text/plain",message);auto client=target.client();client.stop();
     }
 public:
@@ -555,16 +563,23 @@ public:
            !parseFxJob(target.header("X-Camera-Job").c_str(),size_t(contentLength),job)) {
             reject(target,400,"Invalid FX upload parameters");return;
         }
-        if(!ensureCamera()) {reject(target,503,"Camera sensor not ready");return;}
-        // fb_count=1: cam_task stops DMA before queueing this frame and keeps
-        // frames[0].en=0 until we return it. Never free/reallocate the 5 MiB arena.
-        uploadFrame=retainedPhoto?retainedPhoto:esp_camera_fb_get();
-        retainedPhoto=nullptr;
-        if(!uploadFrame || cam_frame_buffer_capacity(uploadFrame)<job.size) {
-            reject(target,503,"Camera upload buffer unavailable");return;
+        Serial.printf("[fx-upload] id=%lu bytes=%lu style=%u zoom=%u mask=%u\n",(unsigned long)job.id,(unsigned long)job.size,job.style,job.zoom,job.mask);
+        // Keep room for the RGB strip, full-precision LUT and JPEG encoder.
+        // Stored photos need no fresh sensor frame when a separate upload fits.
+        if(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)>=size_t(job.size)+512*1024)
+            ownedOriginal=static_cast<uint8_t*>(heap_caps_malloc(job.size,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT));
+        original=ownedOriginal;
+        if(!original) {
+            if(!ensureCamera()) {reject(target,503,"Camera sensor not ready");return;}
+            // The single checked-out frame is DMA-inactive until returned.
+            uploadFrame=retainedPhoto?retainedPhoto:esp_camera_fb_get();
+            retainedPhoto=nullptr;
+            if(!uploadFrame || cam_frame_buffer_capacity(uploadFrame)<job.size) {
+                reject(target,503,"Camera upload buffer unavailable");return;
+            }
+            original=uploadFrame->buf;
         }
-        original=uploadFrame->buf;
-        cameraMemoryLog("fx-frame-borrow");
+        cameraMemoryLog(ownedOriginal?"fx-upload-owned":"fx-frame-borrow");
         auto client=target.client();client.setNoDelay(true);
         uint32_t start=millis(),last=start,crc=0xffffffffu;size_t received=0;
         while(received<job.size && client.connected()) {
@@ -576,6 +591,7 @@ public:
             } else delay(1);
             if(millis()-last>8000 || millis()-start>120000) break;
         }
+        Serial.printf("[fx-upload-end] id=%lu received=%u expected=%lu crc_ok=%d connected=%d elapsed=%lu idle=%lu\n",(unsigned long)job.id,unsigned(received),(unsigned long)job.size,int(~crc==job.crc),int(client.connected()),(unsigned long)(millis()-start),(unsigned long)(millis()-last));
         if(received!=job.size) {reject(target,408,"FX upload interrupted or timed out");return;}
         if(~crc!=job.crc || !fxJpegDimensions(original,received,width,height)) {
             reject(target,400,"FX upload CRC or JPEG invalid");return;
@@ -614,7 +630,7 @@ void setup() {
         if(!authenticated()) return;
         server.send(200,"application/json",String("{\"board\":\"CamS3-5MP\",\"camready\":")+
                     (cameraOK?"true":"false")+",\"stylecount\":"+StyleCount+
-                    ",\"version\":\"2.9.1\",\"apSSID\":\""+apSSID+"\"}");
+                    ",\"version\":\"2.10.0-rc1\",\"apSSID\":\""+apSSID+"\"}");
     });
     server.onNotFound([]() { server.send(404,"text/plain","Not found"); });
     server.begin();

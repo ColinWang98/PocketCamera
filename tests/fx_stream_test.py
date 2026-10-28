@@ -34,7 +34,7 @@ bool writeAll(WiFiClient&,const uint8_t*p,size_t n){if(!connected||wire.size()+n
 bool sendPacket(WiFiClient&client,Type t,uint32_t id,const uint8_t*p,size_t n){auto b=packet(t,id,p,n);return writeAll(client,b.data(),b.size());}
 uint32_t millis(){static uint32_t t=0;return t++;}uint32_t micros(){return millis()*1000;}void delay(int){}
 bool clientCancelled(){return !connected;}
-PhotoProgress photoProgress;uint32_t progressId=0;
+PhotoProgress photoProgress;uint32_t progressId=0,networkWaitUs=0;
 void publishProgress(bool=false){}
 void photoPipelineProgress(uint8_t p,uint32_t d,uint32_t f,uint32_t e){photoProgress.percent=p;photoProgress.decodeMs=d/1000;photoProgress.filterMs=f/1000;photoProgress.encodeMs=e/1000;}
 void error(uint32_t,const char*){assert(false);}

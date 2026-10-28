@@ -24,12 +24,12 @@ bool saveRecipe(const String& base,const PhotoJob& job) {
     auto dimensions=isGameBoyStyle(job.style)?photoCrop(128,112,0,job.mask):photoCrop(job.sourceWidth,job.sourceHeight,job.zoom,job.mask);
     char text[1300];
     int n=snprintf(text,sizeof(text),
-        "{\"version\":\"2.9.0\",\"style\":\"%s\",\"zoom_index\":%lu,\"aspect\":\"%s\",\"exposure_step\":%d,\"camera_config\":%lu,\"photo_quality\":%u,\"source\":\"5MP JPEG\",\"same_capture\":true,\"effect_scale\":%u,\"effect_width\":%u,\"effect_height\":%u,\"queue_wait_known\":%s,\"effect_state\":\"%s\",\"original_bytes\":%lu,\"original_crc\":%lu,\"effect_bytes\":%lu,\"effect_crc\":%lu,\"timing_ms\":{\"ready\":%lu,\"queue_wait\":%lu,\"upload\":%lu,\"decode\":%lu,\"filter\":%lu,\"jpeg\":%lu,\"download_wall\":%lu,\"sd_write\":%lu,\"processing_active\":%lu}}",
+        "{\"version\":\"2.10.0-rc1\",\"style\":\"%s\",\"zoom_index\":%lu,\"aspect\":\"%s\",\"exposure_step\":%d,\"camera_config\":%lu,\"photo_quality\":%u,\"source\":\"5MP JPEG\",\"same_capture\":true,\"effect_scale\":%u,\"effect_width\":%u,\"effect_height\":%u,\"queue_wait_known\":%s,\"effect_state\":\"%s\",\"original_bytes\":%lu,\"original_crc\":%lu,\"effect_bytes\":%lu,\"effect_crc\":%lu,\"timing_ms\":{\"ready\":%lu,\"queue_wait\":%lu,\"upload\":%lu,\"decode\":%lu,\"filter\":%lu,\"jpeg\":%lu,\"download_wall\":%lu,\"sd_write\":%lu,\"processing_active\":%lu,\"attempt\":%lu,\"retries\":%lu}}",
         styles[job.style],(unsigned long)job.zoom,PhotoMaskNames[job.mask],int(job.exposure)-3,(unsigned long)job.config,unsigned((job.config>>3)&3),isGameBoyStyle(job.style)?8:1,unsigned(job.fxBytes?dimensions.w:0),unsigned(job.fxBytes?dimensions.h:0),job.waitMs==UINT32_MAX?"false":"true",
         job.state==JobState::Done?"done":job.state==JobState::Failed?"failed":"pending",
         (unsigned long)job.sourceBytes,(unsigned long)job.sourceCRC,(unsigned long)job.fxBytes,(unsigned long)job.fxCRC,
         (unsigned long)job.readyMs,(unsigned long)(job.waitMs==UINT32_MAX?0:job.waitMs),(unsigned long)job.uploadMs,(unsigned long)job.decodeMs,(unsigned long)job.filterMs,(unsigned long)job.encodeMs,
-        (unsigned long)job.downloadMs,(unsigned long)job.sdWriteMs,(unsigned long)job.activeMs);
+        (unsigned long)job.downloadMs,(unsigned long)job.sdWriteMs,(unsigned long)job.activeMs,(unsigned long)job.attemptMs,(unsigned long)job.retries);
     bool ok=n>0 && size_t(n)<sizeof(text) && f.write(reinterpret_cast<const uint8_t*>(text),n)==size_t(n);f.close();
     if(!ok)return false;
     // The checksummed .fxjob is authoritative and can rebuild this display metadata.
@@ -40,31 +40,73 @@ void pauseBackground() {
     if(!backgroundActive)return;
     camera.cancel();uploadFile.close();imageFile.close();
     if(imagePath.endsWith(".part"))SD.remove(imagePath);
-    backgroundJob.activeMs+=millis()-backgroundAt;
+    backgroundJob.activeMs+=millis()-backgroundAt;++backgroundJob.retries;
     if(!photoJobs.store(backgroundBase,backgroundJob)) {backgroundHeld=true;message("Queue checkpoint failed",true);}
     backgroundActive=false;requestPending=receivedStart=savePhoto=wantEffect=needsEffect=false;
     sdBuffered=0;photoTransferActive=streamingImage=false;queueWaitAt=millis();receiver.reset();
+}
+File fxRecoveryFile;
+uint32_t fxRecoveryCRC=0xffffffffu,fxRecoveryBytes=0;
+unsigned finalizeStage=0;
+bool finalizeMetadata=false;
+void finalizeTick() {
+    if(finalizeStage==1) {
+        backgroundJob.state=JobState::Done;
+        if(!photoJobs.store(backgroundBase,backgroundJob)){backgroundHeld=true;finalizeStage=0;message("FX saved / commit retry needed",true);return;}
+        finalizeStage=2;return;
+    }
+    if(finalizeStage==2) {
+        finalizeMetadata=saveRecipe(backgroundBase,backgroundJob);
+        galleryReplace(backgroundBase,backgroundBase+"_FX.jpg");
+        if(!finalizeMetadata){finalizeStage=0;backgroundHeld=true;message("FX saved / metadata retry needed",true);return;}
+        finalizeStage=backgroundJob.retention==1?3:0;
+        message(finalizeStage?"FX saved / cleaning temporary source":"FX saved");return;
+    }
+    if(finalizeStage==3) {
+        String original=backgroundBase+"_ORIG.jpg";
+        if(SD.exists(original) && !SD.remove(original)){finalizeStage=0;backgroundHeld=true;message("FX saved / cleanup retry needed",true);return;}
+        finalizeStage=4;return;
+    }
+    if(finalizeStage==4) {
+        backgroundJob.retention=2;
+        if(!photoJobs.store(backgroundBase,backgroundJob)){backgroundHeld=true;message("FX saved / cleanup checkpoint retry",true);}
+        else message("FX saved / temporary source removed");
+        finalizeStage=5;return;
+    }
+    if(finalizeStage==5){SD.remove(backgroundBase+"_ORIG.jpg.thumb");finalizeStage=0;}
 }
 bool finishBackground() {
     uploadFile.close();
     backgroundJob.uploadMs=camera.uploadMs();backgroundJob.decodeMs=photoProgress.decodeMs;
     backgroundJob.filterMs=photoProgress.filterMs;backgroundJob.encodeMs=photoProgress.encodeMs;
-    backgroundJob.downloadMs+=photoTransferMs;backgroundJob.sdWriteMs+=sdWriteUs/1000;
-    backgroundJob.activeMs+=millis()-backgroundAt;backgroundJob.state=JobState::Done;
-    if(!photoJobs.store(backgroundBase,backgroundJob))return false;
-    bool metadata=saveRecipe(backgroundBase,backgroundJob);
-    Serial.printf("[fx-job] %s bytes=%lu upload=%lu decode=%lu filter=%lu jpeg=%lu download=%lu sd=%lu ready=%lu active=%lu heap=%u\n",
+    backgroundJob.downloadMs=photoTransferMs;backgroundJob.sdWriteMs=sdWriteUs/1000;
+    backgroundJob.attemptMs=millis()-backgroundAt;backgroundJob.activeMs+=backgroundJob.attemptMs;
+    Serial.printf("[fx-job] %s bytes=%lu upload_response=%lu decode=%lu filter=%lu jpeg_with_send=%lu response_wall=%lu sd=%lu ready=%lu attempt=%lu active=%lu retries=%lu heap=%u\n",
         backgroundBase.c_str(),(unsigned long)backgroundJob.fxBytes,(unsigned long)backgroundJob.uploadMs,(unsigned long)backgroundJob.decodeMs,(unsigned long)backgroundJob.filterMs,
-        (unsigned long)backgroundJob.encodeMs,(unsigned long)backgroundJob.downloadMs,(unsigned long)backgroundJob.sdWriteMs,(unsigned long)backgroundJob.readyMs,(unsigned long)backgroundJob.activeMs,ESP.getFreeHeap());
+        (unsigned long)backgroundJob.encodeMs,(unsigned long)backgroundJob.downloadMs,(unsigned long)backgroundJob.sdWriteMs,(unsigned long)backgroundJob.readyMs,
+        (unsigned long)backgroundJob.attemptMs,(unsigned long)backgroundJob.activeMs,(unsigned long)backgroundJob.retries,ESP.getFreeHeap());
     backgroundActive=false;requestPending=savePhoto=wantEffect=needsEffect=receivedStart=false;streamingImage=photoTransferActive=false;
-    pendingJobs=photoJobs.count();queueWaitAt=millis();
-    galleryListDirty=true;
-    if(page==Page::Gallery) {listFiles("/DCIM",".jpg");galleryPage=gallerySingleIndex=-1;}
-    message(metadata?"FX saved":"FX saved / metadata repair needed",!metadata);return true;
+    finalizeStage=1;queueWaitAt=millis();return true;
 }
 void backgroundTick() {
-    bool eligible=(page==Page::Home || page==Page::Gallery) && !galleryDeleteOpen && !fileServer && !recordOn && !videoOn && !videoWarming && !decoder;
-    if(!eligible) {pauseBackground();return;}
+    bool eligible=(page==Page::Home || page==Page::Gallery) && !fileServer && !recordOn && !videoOn && !videoWarming && !decoder;
+    if(!eligible) {pauseBackground();fxRecoveryFile.close();return;}
+    if(!jpegBuffer || jpegCapacity<BackgroundScratchBytes) {
+        if(pendingJobs && !backgroundHeld){backgroundHeld=true;message("FX paused / memory unavailable",true);}
+        return;
+    }
+    if(finalizeStage){finalizeTick();return;}
+    if(fxRecoveryFile) {
+        size_t n=std::min(SdWriteBufferBytes,size_t(backgroundJob.fxBytes-fxRecoveryBytes));
+        int got=fxRecoveryFile.read(jpegBuffer+MaintenanceScratchOffset,n);
+        if(got==int(n)){fxRecoveryCRC=crcUpdate(fxRecoveryCRC,jpegBuffer+MaintenanceScratchOffset,n);fxRecoveryBytes+=n;}
+        if(got!=int(n) || fxRecoveryBytes==backgroundJob.fxBytes) {
+            fxRecoveryFile.close();
+            if(got==int(n)&&~fxRecoveryCRC==backgroundJob.fxCRC){finalizeStage=1;return;}
+            backgroundHeld=true;message("Existing FX mismatch / source kept",true);
+        }
+        return;
+    }
     if(backgroundActive) {
         uint32_t start=micros();
         while(uploadFed<backgroundJob.sourceBytes && camera.uploadRoom() && micros()-start<4000) {
@@ -76,6 +118,13 @@ void backgroundTick() {
         if(uploadFed==backgroundJob.sourceBytes)uploadFile.close();
         return;
     }
+    if(deleteBatch.held() || originalCleanup.active() || !photoJobs.ready())return;
+    if(!backgroundHeld && photoJobs.next(backgroundBase,backgroundJob,true)) {
+        // Done cleanup debt is resumed without requesting or generating FX again.
+        fxRecoveryFile=SD.open(backgroundBase+"_FX.jpg");
+        if(!fxRecoveryFile || fxRecoveryFile.size()!=backgroundJob.fxBytes){fxRecoveryFile.close();backgroundHeld=true;message("FX cleanup verification failed",true);return;}
+        fxRecoveryCRC=0xffffffffu;fxRecoveryBytes=0;return;
+    }
     if(!pendingJobs) {if(cameraNetwork!=CameraNetwork::Off)leaveCameraNetwork();return;}
     if(backgroundHeld || requestPending || !jpegBuffer || !cameraTransportOK)return;
     if(cameraNetwork==CameraNetwork::Off) {startCameraNetwork();return;}
@@ -86,17 +135,11 @@ void backgroundTick() {
     // A crash after image rename but before Done must not generate the image twice.
     String finalName=backgroundBase+"_FX.jpg";
     if(backgroundJob.fxBytes && SD.exists(finalName)) {
-        File f=SD.open(finalName);bool ok=f && f.size()==backgroundJob.fxBytes;uint32_t crc=0xffffffffu;
-        while(ok && f.available()) {int n=f.read(jpegBuffer,SdWriteBufferBytes);if(n<=0){ok=false;break;}crc=crcUpdate(crc,jpegBuffer,n);}
-        f.close();
-        if(ok && ~crc==backgroundJob.fxCRC) {
-            backgroundJob.state=JobState::Done;
-            if(!photoJobs.store(backgroundBase,backgroundJob)) {backgroundHeld=true;message("Queue recovery write failed",true);return;}
-            saveRecipe(backgroundBase,backgroundJob);pendingJobs=photoJobs.count();return;
-        }
-        backgroundJob.state=JobState::Failed;photoJobs.store(backgroundBase,backgroundJob);backgroundHeld=true;
-        message("Existing FX mismatch / original kept",true);return;
+        fxRecoveryFile=SD.open(finalName);
+        if(!fxRecoveryFile || fxRecoveryFile.size()!=backgroundJob.fxBytes){fxRecoveryFile.close();backgroundHeld=true;message("Existing FX mismatch / original kept",true);return;}
+        fxRecoveryCRC=0xffffffffu;fxRecoveryBytes=0;return;
     }
+
     uploadFile=SD.open(backgroundBase+"_ORIG.jpg",FILE_READ);
     if(!uploadFile || uploadFile.size()!=backgroundJob.sourceBytes) {
         uploadFile.close();backgroundJob.state=JobState::Failed;photoJobs.store(backgroundBase,backgroundJob);backgroundHeld=true;

@@ -17,6 +17,7 @@ base=base.replace('void close(){node.reset();}', '''size_t size(){return node->d
 fixture=base+r'''
 #include "capture_settings.h"
 constexpr unsigned JpegCapacity=96*1024,MALLOC_CAP_8BIT=1;
+size_t jpegCapacity=JpegCapacity;
 uint8_t jpegMemory[1]{};uint8_t* jpegBuffer=jpegMemory;CaptureSettings captureSettings;
 struct {unsigned getFreeHeap(){return 64000;}}ESP;
 unsigned heap_caps_get_largest_free_block(unsigned caps){assert(caps==MALLOC_CAP_8BIT);return 32000;}
@@ -29,7 +30,7 @@ struct SerialClass {
  size_t write(const uint8_t* b,size_t n){out.append((const char*)b,n);return n;}
 } Serial;
 void printFileNetworkStatus(){Serial.println("[files-net] diagnostic");}
-enum class Page{Home,Files};Page page=Page::Files;
+enum class Page{Home,Files};Page page=Page::Files;int selected=0;unsigned pendingJobs=0;String status="ready";
 bool sdOK=true,fileServer=false,savePhoto=false,videoOn=false,recordOn=false;
 struct Idle{void activity(unsigned){}}idleDimmer;unsigned millis(){return 0;}
 '''+allowed+code+r'''

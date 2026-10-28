@@ -4,7 +4,7 @@ import os,subprocess
 r=Path(__file__).resolve().parents[1];s=(r/'firmware/camera/main.cpp').read_text()
 error=s[s.index('void error('):s.index('// Use nonblocking')]
 responses=s[s.index('bool sendPacket(WiFiClient& client,Type type,uint32_t id,const uint8_t* p,size_t n) {'):s.index('void cameraMemoryLog(')]
-request=s[s.index('void frameRequest()'):s.index('// Deferred processing holds')]
+request=s[s.index('void frameRequest()'):s.index('// Deferred output streams')]
 fixture=r'''
 #include "photo_progress.h"
 #include "wifi_config.h"

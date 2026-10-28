@@ -1,6 +1,6 @@
 #pragma once
 #include "photo_crop.h"
-#include "expanded_lut.h"
+#include "photo_transform.h"
 #include "jpge.h"
 
 namespace pocket {
@@ -15,7 +15,8 @@ class PhotoJpegStream : public jpge::output_stream {
     uint32_t (*clock)();
     bool (*writer)(void*,const uint8_t*,size_t);
     void* writerContext;
-    uint32_t filterUs=0,encodeUs=0;
+    uint32_t filterUs=0,encodeUs=0,writerUs=0;
+    PhotoRow transform=fixedFilmRow<0>;
     jpge::jpeg_encoder encoder;
     Crop crop{};
     int width=0,height=0,nextX=0,nextY=0,stripHeight=0,encodedRows=0;
@@ -28,8 +29,10 @@ public:
     uint32_t now() const {return clock?clock():0;}
     uint32_t filterMicros() const {return filterUs;}
     uint32_t encodeMicros() const {return encodeUs;}
+    uint32_t writerMicros() const {return writerUs;}
+    uint32_t encodeCpuMicros() const {return encodeUs-writerUs;}
     bool begin(int w,int h,Crop area,uint8_t profile,unsigned quality=90) {
-        width=w;height=h;crop=area;style=profile;
+        width=w;height=h;crop=area;style=profile;transform=photoRow(style);
         if(!strip || (!output && !writer) || w<=0 || h<=0 || crop.x<0 || crop.y<0 || crop.w<=0 || crop.h<=0 ||
            crop.x+crop.w>w || crop.y+crop.h>h || !poll()) return false;
         jpge::params params;params.m_quality=quality;
@@ -44,14 +47,20 @@ public:
         if(!good || !poll()) return false;
         lut=style>=17 && style<StyleCount?memory:nullptr;
         if(lut) {
+            transform=expandedFilmRow;
             uint32_t started=now();expandFilmLut(FilmLuts[style-17],lut);filterUs+=now()-started;
         }
         return poll();
     }
+    bool prepareCompactLut(uint8_t* memory) {
+        if(!good || !poll() || !memory || style<17 || style>=StyleCount)return false;
+        uint32_t started=now();memcpy(memory,FilmLuts[style-17],17*17*17*3);
+        lut=memory;transform=compactFilmRow;filterUs+=now()-started;return poll();
+    }
     bool put_buf(const void* bytes,int count) override {
         if(!good || count<0 || size_t(count)>capacity-used || !poll()) {good=false;return false;}
         if(count) {
-            if(writer) {if(!writer(writerContext,static_cast<const uint8_t*>(bytes),size_t(count))) {good=false;return false;}}
+            if(writer) {uint32_t started=now();bool ok=writer(writerContext,static_cast<const uint8_t*>(bytes),size_t(count));writerUs+=now()-started;if(!ok){good=false;return false;}}
             else memcpy(output+used,bytes,count);
             used+=size_t(count);
         }
@@ -68,12 +77,10 @@ public:
         int left=std::max(x,crop.x),right=std::min(x+w,crop.x+crop.w);
         int top=std::max(y,crop.y),bottom=std::min(y+h,crop.y+crop.h);
         uint32_t started=now();
-        for(int yy=top;yy<bottom;++yy) for(int xx=left;xx<right;++xx) {
-            const auto src=rgb+((yy-y)*w+xx-x)*3;
-            auto dst=strip+((yy-y)*crop.w+xx-crop.x)*3;
-            Pixel input{src[0],src[1],src[2]};
-            auto p=lut?sampleExpandedFilmLut(lut,input):film(input,style);
-            dst[0]=p.r;dst[1]=p.g;dst[2]=p.b;
+        if(right>left)for(int yy=top;yy<bottom;++yy) {
+            const auto src=rgb+((yy-y)*w+left-x)*3;
+            auto dst=strip+((yy-y)*crop.w+left-crop.x)*3;
+            transform(src,dst,size_t(right-left),lut);
         }
         filterUs+=now()-started;
         nextX=x+w;

@@ -15,6 +15,8 @@ fixture=r'''
 using namespace pocket;
 struct {template<class... T> void printf(const char*,T...) {}} Serial;
 enum class Page {Photo,Music,Home,Gallery,Network};Page page=Page::Photo;
+struct OriginalCleanup {enum{Idle};int state=Idle;}originalCleanup;
+bool galleryMulti=false;int toggles=0;void galleryToggle(){++toggles;}
 bool captureSettingsOpen=false;void captureSettingsClick(){}
 ScrollControl scrollControl;int zoom=0,volume=100,galleryPage=0,moves=0,entered=0,fileIndex=0;
 bool photoReview=false,savePhoto=false,shotQueued=false,dirty=false,paused=false,galleryGrid=true,decoder=false,galleryDeleteOpen=false;
@@ -42,6 +44,7 @@ int main(){
  event();page=Page::Gallery;event(0,true);assert(!galleryGrid&&galleryPage==-1);
  event();files.resize(19);galleryGrid=true;fileIndex=7;event(1);assert(fileIndex==15);
  event(1);assert(fileIndex==18);event(1);assert(fileIndex==2);event(-1);assert(fileIndex==18);
+ galleryMulti=true;event();event(0,true);assert(toggles==1&&galleryGrid);event();galleryMulti=false;
  galleryDeleteOpen=true;event(-1,true);assert(fileIndex==18&&galleryGrid);
  event();galleryDeleteOpen=false;galleryGrid=false;int oldMoves=moves;event(-1);assert(moves==oldMoves-1);
  puts("PASS: actual scroll handler holds, photo locks, home selection, gallery page turns, individual view and deletion prompt lock");

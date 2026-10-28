@@ -15,7 +15,7 @@ inline bool deleteGalleryPhoto(PhotoJobs& jobs,const String& path) {
     // Keep a durable stopped job until every image and temporary image is gone.
     // Otherwise an interrupted deletion could re-create a filter result on reboot.
     if(jobs.load(base,job)) {
-        job.state=pocket::JobState::Done;
+        job.state=pocket::JobState::Done;job.retention=2;
         if(!jobs.store(base,job))return false;
     }
     for(const char* suffix:{"_ORIG.jpg.part","_FX.jpg.part","_ORIG.jpg","_FX.jpg",".json.part",".json",".fxjob.bak",".fxjob.part",".fxjob"}) {

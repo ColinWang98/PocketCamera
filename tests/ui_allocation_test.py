@@ -2,7 +2,7 @@
 from pathlib import Path
 import os,subprocess
 root=Path(__file__).resolve().parents[1];s=(root/'firmware/adv/main.cpp').read_text()
-a=s.index('void initializeUiBuffer()');block=s[a:s.index('void beginPreviewBuffer()',a)]
+a=s.index('void initializeUiBuffer()');block=s[a:s.index('bool resizeJpegBuffer(',a)]
 fixture=r'''
 #include <cassert>
 #include <cstdio>

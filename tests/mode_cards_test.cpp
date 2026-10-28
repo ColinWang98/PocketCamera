@@ -16,7 +16,7 @@ int main(){
     ModeCards m;
     m.turn(-1);assert(m.category==4);
     m.turn(1);assert(m.category==0);
-    m.begin(24);m.turn(1);assert(m.value==0&&m.editing);
+    m.begin(StyleCount-1);m.turn(1);assert(m.value==0&&m.editing);
     m.cancel();assert(!m.editing&&m.category==0);
     m.category=2;m.begin(6);m.turn(1);assert(m.value==6);
     for(int i=0;i<10;i++)m.turn(-1);assert(m.value==0);
