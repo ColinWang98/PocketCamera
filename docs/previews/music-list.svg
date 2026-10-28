@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 240 135" shape-rendering="crispEdges">
+<rect x="0" y="0" width="240" height="135" fill="#080808"/>
+<rect x="0" y="0" width="240" height="135" fill="#eee2cd"/>
+<rect x="0" y="0" width="240" height="16" fill="#202420"/>
+<text x="7" y="11" fill="#eee2cd" font-family="monospace" font-size="8" textLength="66" lengthAdjust="spacingAndGlyphs">POCKET TAPE</text>
+<text x="149" y="11" fill="#de7529" font-family="monospace" font-size="8" textLength="36" lengthAdjust="spacingAndGlyphs">&gt; PLAY</text>
+<rect x="7" y="21" width="226" height="16" fill="#eee2cd"/>
+<text x="9" y="30" fill="#8b817b" font-family="monospace" font-size="8" textLength="24" lengthAdjust="spacingAndGlyphs"> 001</text>
+<clip x="38" y="23" width="191" height="10"/>
+<text x="39" y="30" fill="#202420" font-family="monospace" font-size="8" textLength="132" lengthAdjust="spacingAndGlyphs">01 - Street Lights.wav</text>
+<clip x="0" y="0" width="240" height="135"/>
+<rect x="7" y="39" width="226" height="16" fill="#eee2cd"/>
+<text x="9" y="48" fill="#8b817b" font-family="monospace" font-size="8" textLength="24" lengthAdjust="spacingAndGlyphs"> 002</text>
+<clip x="38" y="41" width="191" height="10"/>
+<text x="39" y="48" fill="#202420" font-family="monospace" font-size="8" textLength="120" lengthAdjust="spacingAndGlyphs">02 - Spring Rain.mp3</text>
+<clip x="0" y="0" width="240" height="135"/>
+<rect x="7" y="57" width="226" height="16" fill="#202420"/>
+<text x="9" y="66" fill="#de7529" font-family="monospace" font-size="8" textLength="24" lengthAdjust="spacingAndGlyphs">&gt;003</text>
+<clip x="38" y="59" width="191" height="10"/>
+<text x="39" y="66" fill="#eee2cd" font-family="monospace" font-size="8" textLength="144" lengthAdjust="spacingAndGlyphs">03 - Late Night Walk.wav</text>
+<clip x="0" y="0" width="240" height="135"/>
+<rect x="7" y="75" width="226" height="16" fill="#eee2cd"/>
+<text x="9" y="84" fill="#8b817b" font-family="monospace" font-size="8" textLength="24" lengthAdjust="spacingAndGlyphs"> 004</text>
+<clip x="38" y="77" width="191" height="10"/>
+<text x="39" y="84" fill="#202420" font-family="monospace" font-size="8" textLength="156" lengthAdjust="spacingAndGlyphs">04 - A Long Song Title.wav</text>
+<clip x="0" y="0" width="240" height="135"/>
+<rect x="9" y="94" width="222" height="3" fill="#8b817b"/>
+<rect x="9" y="94" width="79" height="3" fill="#de7529"/>
+<text x="9" y="108" fill="#202420" font-family="monospace" font-size="8" textLength="78" lengthAdjust="spacingAndGlyphs">03/16 ALL 36%</text>
+<text x="183" y="108" fill="#202420" font-family="monospace" font-size="8" textLength="36" lengthAdjust="spacingAndGlyphs">VOL 39</text>
+<text x="9" y="121" fill="#202420" font-family="monospace" font-size="8" textLength="156" lengthAdjust="spacingAndGlyphs">ENTER PLAY  L TAPE  M MODE</text>
+<text x="9" y="132" fill="#8b817b" font-family="monospace" font-size="8" textLength="174" lengthAdjust="spacingAndGlyphs">N/P TRACK  SPACE PLAY  ` HOME</text>
+</svg>

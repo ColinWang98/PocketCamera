@@ -8,8 +8,9 @@
 #include <Preferences.h>
 #include <M5Cardputer.h>
 #include <AudioFileSourceSD.h>
-#include <AudioGeneratorMP3.h>
-#include <AudioGeneratorWAV.h>
+#include "MusicMp3.h"
+#include "MusicWav.h"
+#include "music_gui.h"
 #include <AudioOutput.h>
 #include <time.h>
 #include <esp_wifi.h>
@@ -331,6 +332,9 @@ void galleryReplace(const String& base,const String& finalName) {
 SpeakerOutput audioOut;
 AudioFileSourceSD* audioSource=nullptr;
 AudioGenerator* decoder=nullptr;
+bool audioIsWav=false;
+void stopAudio();
+#include "MusicControls.h"
 void stopAudio() {
     activeCue={};
     audioOut.abort();
@@ -342,8 +346,11 @@ void playFile(const String& path) {
     stopAudio(); M5Cardputer.Mic.end(); M5Cardputer.Speaker.begin(); M5Cardputer.Speaker.setVolume(volume);
     audioSource=new AudioFileSourceSD(path.c_str());
     String lower=path; lower.toLowerCase();
-    if(lower.endsWith(".mp3")) decoder=new AudioGeneratorMP3(); else decoder=new AudioGeneratorWAV();
-    if(!decoder->begin(audioSource,&audioOut)) { stopAudio(); message("Unsupported or damaged audio"); }
+    audioIsWav=!lower.endsWith(".mp3");
+    if(audioIsWav) decoder=new MusicWav(); else decoder=new MusicMp3();
+    musicClockAt=millis();musicElapsed=0;musicProgress=0;musicError=false;
+    if(page==Page::Music)musicPath=path;
+    if(!decoder->begin(audioSource,&audioOut)) { stopAudio();musicError=true;message("Unsupported or damaged audio"); }
     else message("Playing: "+path.substring(path.lastIndexOf('/')+1));
 }
 void drainRecording() {
@@ -584,11 +591,14 @@ void cameraNetworkTick() {
     }
 }
 void audioTick() {
+    musicTick();
     if(decoder && !paused && decoder->isRunning()) {
         bool running=decoder->loop();
         if(!running || audioOut.failed()) {
             if(!running && !audioOut.failed()) audioOut.stop();
-            bool failed=audioOut.failed(); stopAudio(); message(failed?"Audio output failed":"Playback finished");
+            bool failed=audioOut.failed() || audioOut.samples()<=1 || (audioIsWav?static_cast<MusicWav*>(decoder)->failed():!decoder->isRunning());
+            if(page==Page::Music)musicEnded(failed);
+            else {stopAudio();message(failed?"Audio output failed":"Playback finished");}
         }
     }
     if(!recordOn) return;
@@ -1172,7 +1182,7 @@ void move(int delta) {
     else if(page==Page::Gallery || page==Page::Music) {
         if(!files.empty()) {
             fileIndex=(fileIndex+delta+int(files.size()))%files.size();
-            if(page==Page::Music && decoder) playFile(files[fileIndex]);
+            if(page==Page::Music && !musicList && decoder) playFile(files[fileIndex]);
         }
     } else if(page==Page::Network && !passwordEntry && networkCount>0) fileIndex=(fileIndex+delta+networkCount)%networkCount;
     dirty=true;
@@ -1191,7 +1201,7 @@ void scrollTick() {
         if(galleryDeleteOpen || originalCleanup.state!=OriginalCleanup::Idle) {}
         else if(captureSettingsOpen) move(direction);
         else if(page==Page::Gallery && galleryGrid) {fileIndex=galleryPageIndex(fileIndex,direction,int(files.size()));dirty=true;}
-        else if(page==Page::Music) { volume=std::max(0,std::min(255,volume+direction*8)); M5Cardputer.Speaker.setVolume(volume); dirty=true; }
+        else if(page==Page::Music) musicVolume(direction);
         else if(page==Page::Photo) {
             scrollControl.turn(direction,zoom,selfTimer.active()||photoReview||savePhoto||shotQueued); dirty=true;
         } else move(direction);
@@ -1204,7 +1214,7 @@ void scrollTick() {
         else if(page==Page::Photo) {
             scrollControl.click(selfTimer.active()||photoReview||savePhoto||shotQueued); dirty=true;
         }
-        else if(page==Page::Music && decoder) { paused=!paused; dirty=true; }
+        else if(page==Page::Music) musicToggle();
         else if(page==Page::Home) enterPage();
         else if(page==Page::Gallery && !files.empty()) {if(galleryMulti&&galleryGrid)galleryToggle();else {galleryGrid=!galleryGrid;galleryPage=-1;dirty=true;} }
     }
@@ -1427,6 +1437,7 @@ void keyTick() {
     }
     for(char c:k.word) {
         if(c=='`') { goHome(); return; }
+        if(page==Page::Music && musicKey(c))continue;
         if(c=='v' && onCameraPage()) { switchPreviewMode();continue; }
         if(c==';' || c==',') move(-1);
         if(c=='.' || c=='/') move(1);
@@ -1443,7 +1454,6 @@ void keyTick() {
             if(c=='f' && !savePhoto && !shotQueued) { profile=(profile+1)%StyleCount; dirty=true; }
             if(c=='-' || c=='=') move(c=='='?1:-1);
         }
-        if(page==Page::Music && (c=='-' || c=='=')) { volume=std::max(0,std::min(255,volume+(c=='='?8:-8))); M5Cardputer.Speaker.setVolume(volume); dirty=true; }
         if(page==Page::Recorder && c=='p' && !recordOn) { listedDirectory="";listFiles("/Recordings",".wav");playRecordingAfterScan=true; }
         if(page==Page::Network && c=='r' && !scanPending && !scanStarting) scheduleNetworkScan();
         if(page==Page::Settings && c=='s') {
@@ -1470,8 +1480,7 @@ void keyTick() {
         if(galleryMulti && galleryGrid){galleryToggle();break;}
         if(!files.empty()) { galleryGrid=!galleryGrid;galleryPage=-1;dirty=true; } break;
     case Page::Video: if(videoOn || videoWarming) stopVideoRequested=true; else startVideo(); break;
-    case Page::Music:
-        if(decoder) { paused=!paused; dirty=true; } else if(!files.empty()) playFile(files[fileIndex]); break;
+    case Page::Music: musicToggle();break;
     case Page::Recorder: if(recordOn) finishRecording(); else startRecording(); break;
     case Page::Network:
         if(networkCount>0) { selectedSSID=WiFi.SSID(fileIndex); passwordEntry=true; wifiPass=""; dirty=true; } break;
@@ -1519,7 +1528,20 @@ void draw() {
     }
     if(page==Page::Gallery) { drawGallery();if(pendingJobs && !galleryDeleteOpen && !galleryMulti && !deleteBatch.held() && originalCleanup.state==OriginalCleanup::Idle) footer(String("FX ")+pendingJobs+(backgroundActive?" processing ":" pending / R retry")+(backgroundActive?(photoProgress.percent<=100?String(photoProgress.percent)+"%":String("...")):""));return; }
     if(page==Page::Music) {
-        drawList("MP3 / WAV - /Music",files,fileIndex); footer(String(paused?"Paused ":decoder?"Playing ":"Enter play ")+"Vol "+String(volume)+"  ` home"); return;
+        screen.setFont(&fonts::Font0);
+        MusicGuiState state;state.list=musicList;state.mode=musicMode;state.volume=volume;
+        state.playing=decoder;state.paused=paused;state.scanning=bool(listDirectory);
+        state.count=int(files.size());state.cursor=fileIndex;state.active=decoder?musicIndex():-1;
+        state.track=decoder?state.active:fileIndex;state.first=fileIndex/4*4;
+        state.progress=musicProgress;state.seconds=musicElapsed/250;state.approximate=decoder&&!audioIsWav;
+        String title=decoder?musicPath:files.empty()?String("ADD MP3 / WAV TO /Music"):files[fileIndex];
+        if(decoder || !files.empty())title=title.substring(title.lastIndexOf('/')+1);state.title=title.c_str();
+        String rows[4];
+        for(int i=0;i<4 && state.first+i<state.count;++i) {
+            rows[i]=files[state.first+i];rows[i]=rows[i].substring(rows[i].lastIndexOf('/')+1);state.rows[i]=rows[i].c_str();
+        }
+        String error=status.substring(0,36);if(musicError)state.error=error.c_str();
+        drawMusicGui(screen,state);return;
     }
     screen.fillScreen(TFT_BLACK); screen.setCursor(3,4); screen.setTextColor(TFT_WHITE,TFT_BLACK);
     if(page==Page::Recorder) {

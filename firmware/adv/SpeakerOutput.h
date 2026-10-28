@@ -6,6 +6,7 @@
 class SpeakerOutput : public AudioOutput {
     int16_t buffers[3][512]{};
     int index=0, count=0;
+    uint32_t sampleCount=0;
     bool aborted=false, outputFailed=false;
     static constexpr uint32_t drainTimeoutMs=1500;
     bool submit() {
@@ -35,14 +36,14 @@ public:
         // stop() only publishes a stop marker. Wait for task teardown before
         // recycling buffers that the previous playback could still own.
         M5Cardputer.Speaker.end();
-        count=index=0; aborted=outputFailed=false;
+        count=index=0;sampleCount=0; aborted=outputFailed=false;
         if(!M5Cardputer.Speaker.begin()) { aborted=outputFailed=true; return false; }
         return true;
     }
     bool ConsumeSample(int16_t s[2]) override {
         if(aborted || outputFailed) return false;
         if(count==512 && !submit()) return false;
-        MakeSampleStereo16(s);
+        ++sampleCount;MakeSampleStereo16(s);
         buffers[index][count++]=channels==1?s[0]:int16_t((int32_t(s[0])+s[1])/2); return true;
     }
     void flush() override { drain(); }
@@ -53,5 +54,6 @@ public:
     // the decoder's normal stop would drain instead of cutting playback.
     void abort() { aborted=true; count=0; M5Cardputer.Speaker.stop(0); }
     void forceStop() { abort(); }
+    uint32_t samples() const {return sampleCount;}
     bool failed() const { return outputFailed; }
 };

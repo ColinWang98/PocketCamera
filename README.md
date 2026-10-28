@@ -98,3 +98,5 @@ Git 跟踪源码、测试、文档和必要资源；`dist/` 产物适合单独�
 ## 许可证
 
 应用与共享代码使用 GPL-3.0-or-later；厂商驱动和 LUT 保留各自许可证与署名。参见 [LICENSE](LICENSE)、[THIRD_PARTY.md](THIRD_PARTY.md) 和 [LUT 来源](third_party/film_luts/ATTRIBUTION.md)。胶片名称用于描述参考风格，不代表原厂算法或品牌授权。
+
+**Music 更新：**磁带随身听界面、顺序／单曲／列表循环／随机播放、独立列表选曲与快进退，见[音乐操作说明](docs/music-v2.10.md)。

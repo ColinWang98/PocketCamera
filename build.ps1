@@ -15,9 +15,10 @@ New-Item -ItemType Directory -Force dist | Out-Null
 foreach ($item in $targets) {
     python -m platformio run -e $item
     if ($LASTEXITCODE -ne 0) { throw "Build failed: $item" }
-    if ($item -eq 'adv') { Copy-Item -LiteralPath '.pio/build/adv/firmware.bin' -Destination 'dist/PocketCamera-V2.10.0-rc1-ADV-app.bin' -Force }
+    if ($item -eq 'adv' -and (Get-Item -LiteralPath '.pio/build/adv/firmware.bin').Length -gt 0x130000) { throw 'ADV exceeds the existing 0x130000-byte application slot' }
+    if ($item -eq 'adv') { Copy-Item -LiteralPath '.pio/build/adv/firmware.bin' -Destination 'dist/PocketCamera-V2.10.0-rc2-ADV-app.bin' -Force }
     if ($item -eq 'camera') { Copy-Item -LiteralPath '.pio/build/camera/firmware.bin' -Destination 'dist/cams3-5mp-v2.10.0-rc1-app.bin' -Force }
-    $out=if ($item -eq 'adv') { 'cardputer-adv-v2.10.0-rc1.bin' } else { 'cams3-5mp-v2.10.0-rc1.bin' }
+    $out=if ($item -eq 'adv') { 'cardputer-adv-v2.10.0-rc2.bin' } else { 'cams3-5mp-v2.10.0-rc1.bin' }
     $size=if ($item -eq 'adv') { '8MB' } else { '16MB' }
     $env:PYTHONPATH=(Join-Path $PSScriptRoot '.tools')+[IO.Path]::PathSeparator+(Join-Path $PSScriptRoot '.platformio/packages/tool-esptoolpy')
     python -m esptool --chip esp32s3 merge_bin --flash_mode dio --flash_freq 80m --flash_size $size -o "dist/$out" `

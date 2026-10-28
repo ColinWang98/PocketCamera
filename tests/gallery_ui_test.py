@@ -34,6 +34,7 @@ String listedDirectory,galleryDeletePath,listExtension;File listDirectory;
 int gallerySingleIndex=-1,galleryPage=-1,galleryThumbNext=0,galleryThumbEnd=0;uint32_t galleryThumbAt=0;
 uint32_t now=0;uint32_t millis(){return now;}
 void message(const String&,bool=false){}void footer(const String&){}void playFile(const String&){}
+bool musicList=false;
 namespace fonts{constexpr int Font0=0;}
 constexpr int TFT_BLACK=0;
 struct Canvas{void fillScreen(int){}void fillRect(int,int,int,int,int){}void setFont(const int*){}void setTextSize(int){}void setTextColor(int,int){}void setCursor(int,int){}void print(const String&){}template<class... A>void printf(const char*,A... a){}void drawRect(int,int,int,int,int){}}screen;

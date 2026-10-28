@@ -1,5 +1,7 @@
 # PocketCamera V2.10.0-rc1
 
+**Music update:** cassette UI, sequential/repeat-one/repeat-all/shuffle playback, independent playlist browsing and seek. See the [Music guide](docs/music-v2.10.en.md).
+
 
 **V2.10 candidate:** resumable gallery decoding, thumbnail caching, persistent cross-page batch deletion and final-only photo retention. Home/gallery navigation no longer cancels FX jobs. Host verification and device acceptance are tracked separately; see the [new usage and validation notes](docs/queue-gallery-v2.10.en.md).
 [简体中文](README.md) | **English**

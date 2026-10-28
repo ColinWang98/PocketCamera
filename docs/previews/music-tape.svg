@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 240 135" shape-rendering="crispEdges">
+<rect x="0" y="0" width="240" height="135" fill="#080808"/>
+<rect x="0" y="0" width="240" height="135" fill="#eee2cd"/>
+<rect x="0" y="0" width="240" height="16" fill="#202420"/>
+<text x="7" y="11" fill="#eee2cd" font-family="monospace" font-size="8" textLength="66" lengthAdjust="spacingAndGlyphs">POCKET TAPE</text>
+<text x="149" y="11" fill="#de7529" font-family="monospace" font-size="8" textLength="36" lengthAdjust="spacingAndGlyphs">&gt; PLAY</text>
+<clip x="9" y="21" width="222" height="10"/>
+<text x="10" y="29" fill="#202420" font-family="monospace" font-size="8" textLength="144" lengthAdjust="spacingAndGlyphs">03 - Late Night Walk.wav</text>
+<clip x="0" y="0" width="240" height="135"/>
+<rect x="9" y="36" width="222" height="53" fill="#d5be9c"/>
+<rect x="9.5" y="36.5" width="221" height="52" fill="none" stroke="#202420"/>
+<rect x="13" y="40" width="214" height="11" fill="#de7529"/>
+<text x="17" y="49" fill="#202420" font-family="monospace" font-size="8" textLength="90" lengthAdjust="spacingAndGlyphs">NORMAL / TYPE I</text>
+<text x="177" y="49" fill="#202420" font-family="monospace" font-size="8" textLength="42" lengthAdjust="spacingAndGlyphs">MP3/WAV</text>
+<rect x="79" y="56" width="82" height="23" fill="#202420"/>
+<text x="91" y="71" fill="#eee2cd" font-family="monospace" font-size="8" textLength="18" lengthAdjust="spacingAndGlyphs">ALL</text>
+<line x1="48.5" y1="53.5" x2="192.5" y2="53.5" stroke="#202420"/>
+<line x1="48.5" y1="81.5" x2="192.5" y2="81.5" stroke="#202420"/>
+<circle cx="53" cy="67" r="14" fill="#eee2cd"/>
+<circle cx="53" cy="67" r="14" fill="none" stroke="#202420"/>
+<circle cx="53" cy="67" r="4" fill="none" stroke="#202420"/>
+<line x1="56.5" y1="70.5" x2="59.5" y2="73.5" stroke="#de7529"/>
+<line x1="50.5" y1="70.5" x2="47.5" y2="73.5" stroke="#202420"/>
+<line x1="50.5" y1="64.5" x2="47.5" y2="61.5" stroke="#202420"/>
+<line x1="56.5" y1="64.5" x2="59.5" y2="61.5" stroke="#202420"/>
+<circle cx="53" cy="67" r="2" fill="#202420"/>
+<circle cx="187" cy="67" r="14" fill="#eee2cd"/>
+<circle cx="187" cy="67" r="14" fill="none" stroke="#202420"/>
+<circle cx="187" cy="67" r="4" fill="none" stroke="#202420"/>
+<line x1="190.5" y1="70.5" x2="193.5" y2="73.5" stroke="#de7529"/>
+<line x1="184.5" y1="70.5" x2="181.5" y2="73.5" stroke="#202420"/>
+<line x1="184.5" y1="64.5" x2="181.5" y2="61.5" stroke="#202420"/>
+<line x1="190.5" y1="64.5" x2="193.5" y2="61.5" stroke="#202420"/>
+<circle cx="187" cy="67" r="2" fill="#202420"/>
+<circle cx="14" cy="40" r="1" fill="#202420"/>
+<circle cx="14" cy="84" r="1" fill="#202420"/>
+<circle cx="225" cy="40" r="1" fill="#202420"/>
+<circle cx="225" cy="84" r="1" fill="#202420"/>
+<rect x="9" y="94" width="222" height="3" fill="#8b817b"/>
+<rect x="9" y="94" width="79" height="3" fill="#de7529"/>
+<text x="9" y="108" fill="#202420" font-family="monospace" font-size="8" textLength="78" lengthAdjust="spacingAndGlyphs">03/16 ALL 36%</text>
+<text x="183" y="108" fill="#202420" font-family="monospace" font-size="8" textLength="36" lengthAdjust="spacingAndGlyphs">VOL 39</text>
+<text x="9" y="121" fill="#202420" font-family="monospace" font-size="8" textLength="162" lengthAdjust="spacingAndGlyphs">L LIST  M MODE  [ ] SEEK 5%</text>
+<text x="9" y="132" fill="#8b817b" font-family="monospace" font-size="8" textLength="174" lengthAdjust="spacingAndGlyphs">N/P TRACK  SPACE PLAY  ` HOME</text>
+</svg>

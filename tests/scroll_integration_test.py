@@ -27,6 +27,8 @@ struct Card {struct Speaker {void setVolume(int){}}Speaker;}M5Cardputer;
 uint32_t tick=0;uint32_t millis(){return tick;}
 int rotation=0;bool buttonDown=false;
 bool readScroll(uint8_t reg,uint8_t*p,uint8_t){if(reg==0x50){p[0]=rotation;p[1]=uint16_t(rotation)>>8;rotation=0;}else *p=buttonDown?0:1;return true;}
+void musicVolume(int d){volume=std::max(0,std::min(255,volume+d*8));dirty=true;}
+void musicToggle(){paused=!paused;dirty=true;}
 void move(int d){moves+=d;}void enterPage(){++entered;}
 '''+pagination+block+r'''
 void event(int rotationValue=0,bool down=false){tick+=31;rotation=rotationValue;buttonDown=down;scrollTick();}
