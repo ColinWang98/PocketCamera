@@ -91,4 +91,4 @@ python tools/verify_queue_gallery.py
 
 ## 许可
 
-应用与共享代码采用 **GPL-3.0-or-later**。十款柯达与富士参考 LUT 采用 **CC BY-SA 4.0**。厂商驱动保留各自许可。胶片名称用于描述独立模拟的风格，无原厂授权或背书。详见 [LICENSE](LICENSE)、[第三方声明](THIRD_PARTY.md) 和 [LUT 署名](third_party/film_luts/ATTRIBUTION.md)。
+应用与共享代码使用 **GPL-3.0-or-later**。详见 [LICENSE](LICENSE) 和 [第三方声明](THIRD_PARTY.md)。

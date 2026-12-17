@@ -91,4 +91,4 @@ python tools/verify_queue_gallery.py
 
 ## License
 
-Application and shared code use **GPL-3.0-or-later**. The ten Kodak and Fuji reference LUTs use **CC BY-SA 4.0**. Vendor drivers retain their own licenses. Preset names describe independent approximations without manufacturer endorsement. See [LICENSE](LICENSE), [third-party notices](THIRD_PARTY.md) and [LUT attribution](third_party/film_luts/ATTRIBUTION.md).
+Application and shared code use **GPL-3.0-or-later**. See [LICENSE](LICENSE) and [third-party notices](THIRD_PARTY.md).
