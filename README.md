@@ -85,8 +85,6 @@ $env:PYTHONUTF8='1'
 python tools/verify_queue_gallery.py
 ```
 
-[相册验证记录](docs/validation-queue-gallery-2026-10-29.md) · [音乐验证记录](docs/validation-music-2026-10-29.md)
-
 ## 许可
 
 应用与共享代码使用 **GPL-3.0-or-later**。详见 [LICENSE](LICENSE) 和 [第三方声明](THIRD_PARTY.md)。

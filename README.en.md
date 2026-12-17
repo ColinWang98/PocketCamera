@@ -85,8 +85,6 @@ $env:PYTHONUTF8='1'
 python tools/verify_queue_gallery.py
 ```
 
-[Gallery validation](docs/validation-queue-gallery-2026-10-29.md) · [Music validation](docs/validation-music-2026-10-29.md)
-
 ## License
 
 Application and shared code use **GPL-3.0-or-later**. See [LICENSE](LICENSE) and [third-party notices](THIRD_PARTY.md).
