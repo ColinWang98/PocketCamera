@@ -1,51 +1,49 @@
-# PocketCamera V2.10.0-rc1
+# PocketCamera V2.10.0-rc2
 
-**Music update:** cassette UI, sequential/repeat-one/repeat-all/shuffle playback, independent playlist browsing and seek. See the [Music guide](docs/music-v2.10.en.md).
-
-
-**V2.10 candidate:** resumable gallery decoding, thumbnail caching, persistent cross-page batch deletion and final-only photo retention. Home/gallery navigation no longer cancels FX jobs. Host verification and device acceptance are tracked separately; see the [new usage and validation notes](docs/queue-gallery-v2.10.en.md).
 [简体中文](README.md) | **English**
 
-Wi-Fi camera and multimedia firmware for **M5Stack Cardputer ADV + Unit CamS3-5MP (U174-B / PY260)**. Photos, music, and video are stored on the ADV's FAT32 microSD card; the camera needs no card. Optional Unit Scroll support includes PaHub channel 3.
+Use an **M5Stack Cardputer ADV** as a pocket camera with a keyboard and optional scroll wheel. Connect to a **Unit CamS3-5MP (U174-B / PY260)** over Wi-Fi to frame shots, take photos and browse the gallery. The ADV also plays music and records audio and video.
 
-## Current status
+![Cassette player](docs/previews/music-tape.png) ![Playlist](docs/previews/music-list.png)
 
-Both firmware targets have been built, installed, and verified. Saving originals, deferred filter processing, and returning to the viewfinder were confirmed on hardware with V2.9.0. Sustained stability and performance of V2.9.1 are still being evaluated.
+*Host-rendered player previews. The device font differs slightly.*
 
-Updates on 2026-10-22: the browser gallery and complete photo downloads were confirmed by the user on hardware. The download hotspot password is generated once and persisted. Four additional street presets are included in the candidate source and application binaries, installed and flash-verified on both devices; their appearance still needs photographic validation: `F-Sup400`, `F-Acros`, `G-Pos2`, and `G-Neg2`. The first two come from a public film simulation collection; the latter two are original GR-inspired recipes. They add no controls. See the [street preset notes (Chinese)](docs/plans/2026-10-22-street-presets.md) and [LUT attribution](third_party/film_luts/ATTRIBUTION.md).
+**Firmware pairing** — Use `V2.10.0-rc2` on the ADV and `V2.10.0-rc1` on the CamS3. The rc2 update adds Music features on the ADV only. The ADV splash screen still says rc1. Press L in Music to check for the new playlist.
 
-**Known issue:** after a camera software reset, sensor initialization succeeded but preview returned HTTP 500 with `Resolution warm-up failed` in the serial log. Disconnecting all camera power for about five seconds restored preview, as confirmed by the user. The cause remains unknown; this is not considered fixed, and a software reset does not guarantee recovery. The new buffer strategy still needs repeated capture, background processing, and viewfinder-return testing.
+## From capture to finished photo
 
-## Features
+1. Insert a FAT32 microSD card into the ADV and power the camera. The camera needs no card. Connect an optional Unit Scroll directly or through PaHub channel 3.
+2. Open **Camera** and wait for live view. Press **Q** to choose a filter, JPEG quality, exposure compensation, white balance or aspect ratio. Confirm with **Enter**. Back in live view, press **Enter** to shoot.
+3. Live view resumes once the source image is saved. Return to **Home** or **Gallery** to process up to 32 queued photos one at a time using their capture settings. Browsing the gallery keeps the job running. Reopening Camera stops the attempt and retains the job for retry.
+4. For new jobs, the ADV verifies length and CRC, saves the finished image and completion record, then removes the temporary original. Failed jobs retain the source. Shots without filters, crop or zoom keep the original JPEG without recompression.
 
-- 5MP originals with Standard / High / Space-saving photo quality; preview quality is independent.
-- Save the original and resume the viewfinder first. Process the persistent SD filter queue one photo at a time while idle in the main menu or gallery, with up to 32 pending jobs. Returning to the viewfinder cancels the current attempt and retains the job.
-- Kodak-reference LUTs, other approximate film looks, and four Game Boy palettes. Game Boy uses a 128×112 composition with side cropping preserved.
-- Zoom, white balance, exposure compensation, aspect-ratio cropping, rule-of-thirds grid, self-timer, full-screen viewfinder, and shutter sound.
-- Full-screen mode cards opened with Q; use the scroll wheel to select and confirm. The gallery shows eight thumbnails per page, supports whole-page scrolling, and confirms deletion of a capture's original, processed image, and job records.
-- Music playback, audio recording, video recording, Wi-Fi settings, browser photo downloads, and read-only file access over USB serial.
+**Camera controls** — Shoot at 5MP with Standard, High or Space-saving quality. Preview quality is independent. Full-screen live view, a grid, a self-timer and shutter sound are available. Exposure compensation adjusts sensor steps. Manual shutter times and aperture settings are unavailable.
 
-Exposure compensation uses sensor steps, not reliable shutter times or aperture modes. Filter jobs are not guaranteed to run alongside live preview. Decoding 5MP thumbnails remains synchronous, so the gallery may briefly pause.
+**Looks** — Try Kodak-inspired LUTs, Fuji-style `F-Sup400` and `F-Acros`, or GR-inspired `G-Pos2` and `G-Neg2`. Game Boy palettes crop both sides to a 128×112 composition before enlargement. [Preset sources](third_party/film_luts/ATTRIBUTION.md)
 
-See [V2.9.1 controls and limitations](docs/mode-gallery-v2.9.1.en.md) and the [background processing design (Chinese)](docs/background-v2.9.0.md). V2.9.1's borrowed frame-buffer strategy supersedes that design's camera deinitialization/reinitialization approach.
+## Quick controls
 
-## Controls
-
-| Context | Controls |
+| Screen | Keys and wheel |
 | --- | --- |
-| Camera | Enter: capture; V: viewfinder layout; F: style; `-` / `=`: zoom |
-| Mode cards | Q: open; wheel or arrow keys: select; Enter / wheel press: edit and confirm |
-| Settings and composition | S: settings; G: grid; M: aspect ratio; T: 2 s / 10 s self-timer |
-| Gallery | Wheel: turn pages; keyboard: select individual photos; Enter: view; D / Backspace: deletion prompt |
-| Deletion prompt | Enter: confirm; Q or backtick: cancel; deletes the capture's original, processed image, parameters, and job |
-| Files | Enter: toggle download hotspot; USB read-only service is available with the hotspot off |
-| Back | Top-left backtick key |
+| Camera | F changes style, V changes layout, `-` / `=` zoom, S opens settings |
+| Composition | G toggles the grid, M changes aspect ratio, T cycles the 2 s / 10 s timer |
+| Gallery | 8 photos per page, up to 200 items. Turn the wheel to page, use arrows to select and Enter to view |
+| Select across pages | B enters or exits selection. Space, Enter or wheel press toggles a photo. A toggles the current page |
+| Delete | D / Backspace shows the count. Enter confirms, Q cancels. During deletion, Q pauses remaining work and R resumes |
+| Clean up old originals | C previews the count and space savings. Enter removes eligible originals after checking completion records and finished images |
+| Music | L switches between tape and playlist. M cycles sequential, repeat one, repeat all and shuffle |
+| Playback | Enter, Space or wheel press plays or pauses. Turn for volume, N / P for next or previous, `[` / `]` to seek about 5%, X to stop |
+| Back | Top-left backtick key. Leaving Music stops playback |
+
+**Check the count before confirming.** Deleting a capture removes its original, processed photo, settings and job. Deleted files cannot be restored. Confirmed deletions resume after reboot. The gallery decodes images incrementally and caches thumbnails. [Gallery and queue guide](docs/queue-gallery-v2.10.en.md)
+
+Put MP3 or PCM WAV files in `/Music` on the card. The playlist loads up to 200 tracks. Browse without interrupting playback and press Enter to switch tracks. Chinese filenames may display incompletely. MP3 seeking is approximate. [Music guide](docs/music-v2.10.en.md)
 
 ## File transfer
 
-Open Files and enable the hotspot. Connect your phone or computer to the `PocketCamera` Wi-Fi shown on screen, then open `http://192.168.4.1` in a browser. The website needs no additional username or password; joining Wi-Fi still requires its password. Capture and background filter processing pause while the file hotspot is active.
+Open Files and press Enter to enable the hotspot. Connect your phone or computer to the `PocketCamera` Wi-Fi shown on screen, then open `http://192.168.4.1` in a browser. The website needs no additional username or password. Joining Wi-Fi still requires its password. Capture and background filter processing pause while the file hotspot is active.
 
-For USB access, leave the ADV on Files with the hotspot off. Install Python and `pyserial`, and replace `COMx` with the actual serial port:
+For USB access, leave the ADV on Files with the hotspot off. Install Python and `pyserial`, and replace `COMx` with the actual serial port.
 
 ```powershell
 python tools/usb_files.py --port COMx list /DCIM
@@ -58,7 +56,7 @@ The camera and ADV connection defaults are in `shared/wifi_config.h` and must ma
 
 ## Build (Windows / PowerShell)
 
-Install Git and Python, then run from the project root:
+Install Git and Python, then run the following command from the project root.
 
 ```powershell
 .\build.ps1 -InstallTools -Target all
@@ -66,37 +64,31 @@ Install Git and Python, then run from the project root:
 
 PlatformIO, platform, and dependency versions are specified in the script and `platformio.ini`. Downloaded tools live in `.tools`, `.platformio`, and `.pio`, excluded from Git. Source code and required original third-party LUT resources are included in the repository.
 
-Outputs:
-
 | File | Purpose |
 | --- | --- |
-| `dist/PocketCamera-V2.9.1-ADV-app.bin` | ADV application for Launcher installation or an upgrade after verifying the partition layout |
-| `dist/cams3-5mp-v2.9.1-app.bin` | Camera application; verify the device partition table first |
-| `dist/cardputer-adv-v2.9.1.bin` / `dist/cams3-5mp-v2.9.1.bin` | Full images including boot and partition data, for compatible first-time installations |
+| `dist/PocketCamera-V2.10.0-rc2-ADV-app.bin` | ADV application for Launcher installation or an upgrade after verifying the partition layout |
+| `dist/cams3-5mp-v2.10.0-rc1-app.bin` | Camera application. Verify the device partition table first |
+| `dist/cardputer-adv-v2.10.0-rc2.bin` / `dist/cams3-5mp-v2.10.0-rc1.bin` | Full images including boot and partition data, for compatible first-time installations |
 
-Use application binaries for routine upgrades. Do not write a full image over an ADV with an existing Launcher or overwrite camera NVS with a full image. The ADV application address depends on its Launcher partition layout; never copy another device's address. This project's camera partition configuration starts the application at `0x10000`. Back up the device and verify the target partition and capacity before installation.
+Use application binaries for routine upgrades. Do not write a full image over an ADV with an existing Launcher or overwrite camera NVS with a full image. The ADV application address depends on its Launcher partition layout. Never copy another device's address. This project's camera partition configuration starts the application at `0x10000`. Back up the device and verify the target partition and capacity before installation.
 
-## Tests and packaging
+## Verification and known issues
 
-After building, install host-test dependencies and run the existing tests:
+Both applications were installed and verified. A K-P400 3:2 capture produced a verified 2592×1728 JPEG and the temporary original was removed. Music playback and controls were confirmed on the ADV. Occasional clicks during playback remain unexplained.
+
+SD writes can still stall the interface. If preview returns HTTP 500 after a camera reset with `Resolution warm-up failed`, disconnect all camera power for five seconds and reconnect. This helped in one test. Recovery is not guaranteed. The 30-shot endurance run and five-run performance comparison remain pending.
+
+After building both targets, run the Windows host checks from the repository root.
 
 ```powershell
-python -m pip install --target .tools ziglang==0.16.0 Pillow pyserial
+python -m pip install --target .tools ziglang==0.16.0 Pillow pyserial imageio-ffmpeg
 $env:PYTHONPATH="$PWD/.tools"
 $env:PYTHONUTF8='1'
-New-Item -ItemType Directory -Force .cache | Out-Null
-.\tests\run_tests.ps1
-Get-ChildItem tests/*test.py | ForEach-Object {
-    python $_.FullName
-    if ($LASTEXITCODE -ne 0) { throw "Test failed: $($_.Name)" }
-}
-python tools/package_release.py
+python tools/verify_queue_gallery.py
 ```
 
-Host tests cover the protocol, file commit, queue, gallery interactions, filters, and memory boundaries. They do not replace hardware capture or FPS measurements. The 38 Python tests each passed after the recent changes, and both targets built successfully. A 30-photo hardware run and five same-condition performance comparisons have not yet been completed.
-
-Git tracks source, tests, documentation, and required resources. Build outputs in `dist/` are suitable for separate GitHub Release attachments. Local tools, device backups, logs, and flashing scripts tied to development devices are excluded.
+[Gallery validation](docs/validation-queue-gallery-2026-10-29.md) · [Music validation](docs/validation-music-2026-10-29.md)
 
 ## License
 
-Application and shared code use GPL-3.0-or-later. Vendor drivers and LUTs retain their own licenses and attribution. See [LICENSE](LICENSE), [THIRD_PARTY.md](THIRD_PARTY.md), and [LUT attribution](third_party/film_luts/ATTRIBUTION.md). Film names describe reference styles and do not imply manufacturer algorithms or brand endorsement.
+Application and shared code use **GPL-3.0-or-later**. The ten Kodak and Fuji reference LUTs use **CC BY-SA 4.0**. Vendor drivers retain their own licenses. Preset names describe independent approximations without manufacturer endorsement. See [LICENSE](LICENSE), [third-party notices](THIRD_PARTY.md) and [LUT attribution](third_party/film_luts/ATTRIBUTION.md).
