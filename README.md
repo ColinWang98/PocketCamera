@@ -4,10 +4,6 @@
 
 把 **M5Stack Cardputer ADV** 变成一台带键盘和波轮的随身相机。通过 Wi-Fi 连接 **Unit CamS3-5MP（U174-B / PY260）**，用 ADV 取景、拍照、挑片，也可以录音、录像和听歌。
 
-![磁带播放器](docs/previews/music-tape.png) ![播放列表](docs/previews/music-list.png)
-
-*播放器界面预览由主机渲染，设备字体略有不同。*
-
 **固件搭配**　ADV 使用 `V2.10.0-rc2`，CamS3 沿用 `V2.10.0-rc1`。rc2 只更新了 ADV 的音乐功能。ADV 启动画面仍显示 rc1，可在 Music 中按 L 确认是否有新版播放列表。
 
 ## 从拍摄到成片

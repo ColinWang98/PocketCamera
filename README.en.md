@@ -4,10 +4,6 @@
 
 Use an **M5Stack Cardputer ADV** as a pocket camera with a keyboard and optional scroll wheel. Connect to a **Unit CamS3-5MP (U174-B / PY260)** over Wi-Fi to frame shots, take photos and browse the gallery. The ADV also plays music and records audio and video.
 
-![Cassette player](docs/previews/music-tape.png) ![Playlist](docs/previews/music-list.png)
-
-*Host-rendered player previews. The device font differs slightly.*
-
 **Firmware pairing** — Use `V2.10.0-rc2` on the ADV and `V2.10.0-rc1` on the CamS3. The rc2 update adds Music features on the ADV only. The ADV splash screen still says rc1. Press L in Music to check for the new playlist.
 
 ## From capture to finished photo
