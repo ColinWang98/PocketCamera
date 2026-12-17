@@ -6,6 +6,8 @@
 
 **固件搭配**　ADV 使用 `V2.10.0-rc2`，CamS3 沿用 `V2.10.0-rc1`。rc2 只更新了 ADV 的音乐功能。ADV 启动画面仍显示 rc1，可在 Music 中按 L 确认是否有新版播放列表。
 
+[下载固件](https://github.com/ColinWang98/PocketCamera/releases/tag/v2.10.0-rc2) · [首次烧录与保留 Launcher 升级指南](docs/flashing.md)
+
 ## 从拍摄到成片
 
 1. 在 ADV 插入 FAT32 格式的 microSD 卡，给相机供电。相机无需插卡。可选的 Unit Scroll 支持直连或通过 PaHub 3 号口连接。

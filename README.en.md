@@ -6,6 +6,8 @@ Use an **M5Stack Cardputer ADV** as a pocket camera with a keyboard and optional
 
 **Firmware pairing** — Use `V2.10.0-rc2` on the ADV and `V2.10.0-rc1` on the CamS3. The rc2 update adds Music features on the ADV only. The ADV splash screen still says rc1. Press L in Music to check for the new playlist.
 
+[Download firmware](https://github.com/ColinWang98/PocketCamera/releases/tag/v2.10.0-rc2) · [First installation and Launcher upgrades](docs/flashing.en.md)
+
 ## From capture to finished photo
 
 1. Insert a FAT32 microSD card into the ADV and power the camera. The camera needs no card. Connect an optional Unit Scroll directly or through PaHub channel 3.
